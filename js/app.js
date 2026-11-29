@@ -663,21 +663,37 @@ function renderSettings() {
     "Bring your own API key. It is stored only in this browser's localStorage and is sent only directly to the provider you choose when you click Generate. It never passes through any server of ours — this app has no backend."));
 
   const settings = Store.getSettings();
-  const providerSelect = el("select", {}, [
+  const providerSelect = el("select", {
+    onchange: () => { baseUrlWrap.style.display = providerSelect.value === "openai" ? "flex" : "none"; }
+  }, [
     el("option", { value: "anthropic", selected: settings.provider === "anthropic" ? "selected" : null }, "Anthropic (Claude)"),
-    el("option", { value: "openai", selected: settings.provider === "openai" ? "selected" : null }, "OpenAI (GPT)")
+    el("option", { value: "openai", selected: settings.provider === "openai" ? "selected" : null }, "OpenAI / OpenAI-compatible gateway")
   ]);
   const keyInput = el("input", { type: "password", value: settings.apiKey || "", placeholder: "sk-... or your Anthropic key" });
   const modelInput = el("input", { type: "text", value: settings.model || "", placeholder: "optional — defaults to a sensible model" });
+  const baseUrlInput = el("input", { type: "text", value: settings.baseUrl || "", placeholder: "default: https://api.openai.com/v1" });
+  const baseUrlWrap = labeledWrap(
+    "Base URL override — only for OpenAI-compatible gateways (e.g. Token Harbor: https://tokenharbor.ai/v1)",
+    baseUrlInput
+  );
+  baseUrlWrap.style.display = settings.provider === "openai" ? "flex" : "none";
 
   container.appendChild(labeledWrap("Provider", providerSelect));
   container.appendChild(labeledWrap("API key", keyInput));
-  container.appendChild(labeledWrap("Model override (optional)", modelInput));
+  container.appendChild(labeledWrap("Model override (optional — check your provider's dashboard for the exact model ID, e.g. Token Harbor's own model name)", modelInput));
+  container.appendChild(baseUrlWrap);
+
+  container.appendChild(el("div", { class: "idea-card" }, [
+    el("div", { class: "idea-meta" }, "Important: Claude Pro / claude.ai subscription ≠ API key"),
+    el("div", {}, "A claude.ai Pro subscription only works inside the Claude chat app — it has no API key and can't be pasted here. " +
+      "For the Anthropic option above you'd need a separate pay-as-you-go key from console.anthropic.com (its own billing, not Pro). " +
+      "For a no-extra-cost route: pick 'OpenAI / OpenAI-compatible gateway' above, paste your Token Harbor key as the API key, and set the Base URL to https://tokenharbor.ai/v1 — then put whatever model ID Token Harbor's own dashboard shows you into the Model override field.")
+  ]));
 
   container.appendChild(el("button", {
     class: "primary",
     onclick: () => {
-      Store.saveSettings({ provider: providerSelect.value, apiKey: keyInput.value, model: modelInput.value });
+      Store.saveSettings({ provider: providerSelect.value, apiKey: keyInput.value, model: modelInput.value, baseUrl: baseUrlInput.value });
       toast("Settings saved.");
     }
   }, "Save settings"));

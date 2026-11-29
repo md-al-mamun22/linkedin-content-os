@@ -71,8 +71,12 @@ async function callAnthropic(apiKey, model, systemPrompt, userPrompt) {
   return (data.content || []).map(block => block.text || "").join("\n").trim();
 }
 
-async function callOpenAI(apiKey, model, systemPrompt, userPrompt) {
-  const res = await fetch("https://api.openai.com/v1/chat/completions", {
+// baseUrl lets this also work against any OpenAI-compatible gateway
+// (e.g. Token Harbor: https://tokenharbor.ai/v1) — not just OpenAI itself.
+// Leave baseUrl empty to call OpenAI directly.
+async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt) {
+  const root = (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
+  const res = await fetch(`${root}/chat/completions`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -88,7 +92,7 @@ async function callOpenAI(apiKey, model, systemPrompt, userPrompt) {
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`OpenAI API error (${res.status}): ${text}`);
+    throw new Error(`API error (${res.status}): ${text}`);
   }
   const data = await res.json();
   return (data.choices?.[0]?.message?.content || "").trim();
@@ -102,7 +106,7 @@ async function generateWithAI(userPrompt) {
   }
   const systemPrompt = buildSystemPrompt(profile);
   if (settings.provider === "openai") {
-    return callOpenAI(settings.apiKey, settings.model, systemPrompt, userPrompt);
+    return callOpenAI(settings.apiKey, settings.model, settings.baseUrl, systemPrompt, userPrompt);
   }
   return callAnthropic(settings.apiKey, settings.model, systemPrompt, userPrompt);
 }
