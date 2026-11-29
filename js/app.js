@@ -243,9 +243,10 @@ function renderContentPlan() {
   const container = el("div", { class: "panel" });
   container.appendChild(el("h2", {}, "Content Plan"));
   container.appendChild(el("p", { class: "hint" },
-    "Generate weeks (or up to a year) of post ideas in one go, rotated across your pillars. " +
+    "Generate days, weeks, or up to a year of post ideas in one go, rotated across your pillars. " +
     "This generates IDEAS + a suggested hook pattern only — not full posts — so it's fast and cheap. " +
-    "Review the list, then approve to drop them straight into the Idea Bank."));
+    "Review the list, then approve to drop them straight into the Idea Bank. " +
+    "Switch to \"Days\" and set it to 1 if you just want a single idea ready right now."));
 
   const profile = Store.getProfile() || {};
   if (!profile.pillars || !profile.pillars.length) {
@@ -253,11 +254,30 @@ function renderContentPlan() {
     return container;
   }
 
-  const weeksInput = el("input", { type: "text", value: "12", placeholder: "weeks (e.g. 12, 26, 52)" });
-  const perWeekInput = el("input", { type: "text", value: "5", placeholder: "ideas per week" });
+  let unit = "week"; // "week" | "day"
+  const unitSelect = el("select", {
+    onchange: (e) => {
+      unit = e.target.value;
+      countInput.value = unit === "day" ? "1" : "12";
+      countInput.placeholder = unit === "day" ? "days (e.g. 1, 7, 30)" : "weeks (e.g. 12, 26, 52)";
+      countLabel.textContent = unit === "day" ? "Days to plan (up to 365)" : "Weeks to plan (up to 52)";
+      perUnitLabel.textContent = unit === "day" ? "Ideas per day" : "Ideas per week";
+      perUnitInput.value = unit === "day" ? "1" : "5";
+    }
+  }, [
+    el("option", { value: "week" }, "Weeks"),
+    el("option", { value: "day" }, "Days")
+  ]);
+
+  const countInput = el("input", { type: "text", value: "12", placeholder: "weeks (e.g. 12, 26, 52)" });
+  const perUnitInput = el("input", { type: "text", value: "5", placeholder: "ideas per week" });
+  const countLabel = el("span", {}, "Weeks to plan (up to 52)");
+  const perUnitLabel = el("span", {}, "Ideas per week");
+
   container.appendChild(el("div", { class: "form-row" }, [
-    labeledWrap("Weeks to plan (up to 52)", weeksInput),
-    labeledWrap("Ideas per week", perWeekInput)
+    labeledWrap("Plan by", unitSelect),
+    el("div", { class: "field" }, [countLabel, countInput]),
+    el("div", { class: "field" }, [perUnitLabel, perUnitInput])
   ]));
 
   const output = el("div", { class: "ai-output" }, "Nothing generated yet.");
@@ -266,13 +286,14 @@ function renderContentPlan() {
   container.appendChild(el("button", {
     class: "primary",
     onclick: async () => {
-      const weeks = Math.max(1, Math.min(52, parseInt(weeksInput.value, 10) || 12));
-      const perWeek = Math.max(1, Math.min(10, parseInt(perWeekInput.value, 10) || 5));
-      if (weeks * perWeek > 260) { output.textContent = "That's too many at once — try a smaller range (max 260 ideas per generation)."; return; }
+      const maxCount = unit === "day" ? 365 : 52;
+      const count = Math.max(1, Math.min(maxCount, parseInt(countInput.value, 10) || 1));
+      const perUnit = Math.max(1, Math.min(10, parseInt(perUnitInput.value, 10) || 1));
+      if (count * perUnit > 260) { output.textContent = "That's too many at once — try a smaller range (max 260 ideas per generation)."; return; }
       output.textContent = "Generating plan...";
       try {
-        const result = await generateWithAI(buildPlanPrompt(profile, weeks, perWeek));
-        parsedRows = parsePlanRows(result);
+        const result = await generateWithAI(buildPlanPrompt(profile, count, perUnit, unit));
+        parsedRows = parsePlanRows(result, unit);
         renderPlanPreview();
       } catch (err) {
         output.textContent = "Error: " + err.message;
@@ -291,7 +312,7 @@ function renderContentPlan() {
           text: row.idea,
           source: "plan",
           pillar: row.pillar,
-          week: row.week,
+          week: row.periodLabel,
           suggestedHook: row.hookPattern
         });
       });
@@ -312,7 +333,7 @@ function renderContentPlan() {
     const list = el("div");
     parsedRows.forEach(row => {
       list.appendChild(el("div", { class: "idea-meta" },
-        `Week ${row.week} · ${row.pillar} · hook: ${row.hookPattern}`));
+        `${row.periodLabel} · ${row.pillar} · hook: ${row.hookPattern}`));
       list.appendChild(el("div", { class: "idea-text" }, row.idea));
     });
     output.appendChild(list);
@@ -323,15 +344,17 @@ function renderContentPlan() {
 }
 
 // Parses lines like: "Week 1 | Pillar name | Idea sentence | Hook pattern"
-function parsePlanRows(text) {
+// or "Day 1 | Pillar name | Idea sentence | Hook pattern", depending on unit.
+function parsePlanRows(text, unit) {
+  const unitWord = unit === "day" ? "day" : "week";
+  const re = new RegExp("^" + unitWord + "\\s*\\d+", "i");
   return text.split("\n")
     .map(line => line.trim())
-    .filter(line => /^week\s*\d+/i.test(line))
+    .filter(line => re.test(line))
     .map(line => {
       const parts = line.split("|").map(p => p.trim());
       if (parts.length < 4) return null;
-      const week = parseInt(parts[0].replace(/[^0-9]/g, ""), 10) || 0;
-      return { week, pillar: parts[1], idea: parts[2], hookPattern: parts[3] };
+      return { periodLabel: parts[0], pillar: parts[1], idea: parts[2], hookPattern: parts[3] };
     })
     .filter(Boolean);
 }
@@ -421,7 +444,7 @@ function renderIdeaCard(idea) {
   }, "⚡ Generate post now");
 
   return el("div", { class: "idea-card" }, [
-    el("div", { class: "idea-meta" }, `${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}${idea.week ? " · week " + idea.week : ""}${idea.suggestedHook ? " · suggested hook: " + idea.suggestedHook : ""}`),
+    el("div", { class: "idea-meta" }, `${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}${idea.week ? " · " + idea.week : ""}${idea.suggestedHook ? " · suggested hook: " + idea.suggestedHook : ""}`),
     el("div", { class: "idea-text" }, idea.text),
     el("div", { class: "idea-actions" }, [
       genBtn,

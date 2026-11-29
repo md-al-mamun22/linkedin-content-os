@@ -129,11 +129,13 @@ Format your answer as a numbered list: "1. [Pattern name] — hook text".`;
 // Keeps output to IDEAS + HOOKS only (not full drafts) so a year's worth of
 // planning stays affordable and fast — full drafts are generated later,
 // per-idea, in Hooks & Drafts.
-function buildPlanPrompt(profile, weeks, postsPerWeek) {
+function buildPlanPrompt(profile, count, postsPerUnit, unit) {
+  const unitLabel = unit === "day" ? "Day" : "Week";
+  const unitWord = unit === "day" ? "day" : "week";
   const pillars = (profile.pillars || []);
   const pillarList = pillars.length ? pillars.map(p => `- ${p}`).join("\n") : "- (no pillars set — invent 3-4 sensible ones from the niche)";
-  return `Generate a ${weeks}-week content plan, ${postsPerWeek} post ideas per week
-(total ${weeks * postsPerWeek} ideas), for this account:
+  return `Generate a ${count}-${unitWord} content plan, ${postsPerUnit} post ideas per ${unitWord}
+(total ${count * postsPerUnit} ideas), for this account:
 
 - Core skill: ${profile.coreSkill || profile.niche || "(not set)"}
 - Target market: ${profile.targetMarket || profile.audience || "(not set)"}
@@ -143,7 +145,7 @@ Content pillars to rotate through (never repeat the same pillar two ideas in a r
 ${pillarList}
 
 For each idea give exactly:
-- week number
+- ${unitWord} number
 - pillar (must be one of the pillars above)
 - a one-sentence idea/angle (not a full post — just what it's about)
 - a single suggested hook pattern name (from: Loss, POV, Before/After,
@@ -155,7 +157,7 @@ Do not invent fake client results, names, or statistics; keep ideas generic
 enough that the user fills in their own real examples later.
 
 Format strictly as one line per idea:
-"Week <n> | <pillar> | <idea sentence> | <hook pattern name>"
+"${unitLabel} <n> | <pillar> | <idea sentence> | <hook pattern name>"
 No other text before or after the list.`;
 }
 
