@@ -39,6 +39,9 @@ ${framework.rules.map(r => `- ${r}`).join("\n")}
 ## Writing like a person, not an AI (hard rules)
 ${ANTI_SLOP_RULES.map(r => `- ${r}`).join("\n")}
 
+## LinkedIn-native formatting (how the feed actually treats a post)
+${LINKEDIN_FORMATTING_RULES.map(r => `- ${r}`).join("\n")}
+
 ## Critical honesty rule
 Never invent a statistic, client result, number of clients, or story that
 wasn't given to you in the idea/input. If a claim needs a real number you

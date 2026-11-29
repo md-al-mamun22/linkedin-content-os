@@ -192,9 +192,21 @@ const ANTI_SLOP_RULES = [
   "Sound like a specific person with specific opinions, not a neutral summary of the topic."
 ];
 
+// Formatting/structure rules specific to how LinkedIn's feed and algorithm
+// actually treat a post — separate from "sound human" (ANTI_SLOP_RULES) and
+// separate from the body framework (which covers argument structure).
+const LINKEDIN_FORMATTING_RULES = [
+  "Short paragraphs: 1-3 sentences each, then a line break. Big text blocks get skipped in the feed.",
+  "No links inside the post body (LinkedIn's feed shows posts with outbound links to fewer people). If a link is essential, say 'link in the first comment' instead of pasting it.",
+  "No more than one or two emoji in the whole post, only if the brand voice calls for it — never one per line and never as bullet markers.",
+  "End with ONE genuine, specific question or prompt that invites a real reply — not a generic 'thoughts?' or 'agree?' tacked on. It should be something only someone who actually has the experience could answer, so replies carry real information instead of just emoji reactions.",
+  "The CTA/question at the end should follow naturally from the post's actual content, not feel bolted on as an afterthought."
+];
+
 if (typeof module !== "undefined") {
   module.exports = {
     HOOK_PATTERNS, HOOK_RULES, BODY_FRAMEWORKS, METHODOLOGY_STEPS,
-    DEFAULT_PILLAR_SUGGESTIONS, SMPV_FRAMEWORK, AUDIENCE_LAYERS, ANTI_SLOP_RULES
+    DEFAULT_PILLAR_SUGGESTIONS, SMPV_FRAMEWORK, AUDIENCE_LAYERS, ANTI_SLOP_RULES,
+    LINKEDIN_FORMATTING_RULES
   };
 }
