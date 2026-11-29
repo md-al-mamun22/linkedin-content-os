@@ -41,10 +41,11 @@ function render() {
 function renderNav() {
   const tabs = [
     ["setup", "1. Setup"],
-    ["ideas", "2. Idea Bank"],
-    ["drafts", "3. Hooks & Drafts"],
-    ["planner", "4. Batch Planner"],
-    ["export", "5. Export"],
+    ["plan", "2. Content Plan"],
+    ["ideas", "3. Idea Bank"],
+    ["drafts", "4. Hooks & Drafts"],
+    ["planner", "5. Batch Planner"],
+    ["export", "6. Export"],
     ["settings", "Settings"]
   ];
   return el("nav", { class: "nav" }, [
@@ -61,6 +62,7 @@ function renderNav() {
 function renderTab() {
   switch (state.tab) {
     case "setup": return renderSetup();
+    case "plan": return renderContentPlan();
     case "ideas": return renderIdeas();
     case "drafts": return renderDrafts();
     case "planner": return renderPlanner();
@@ -72,19 +74,48 @@ function renderTab() {
 
 // ---------- 1. Setup ----------
 function renderSetup() {
-  const profile = Store.getProfile() || { niche: "", audience: "", offers: "", voice: "", pillars: [] };
+  const profile = Store.getProfile() || { niche: "", audience: "", offers: "", voice: "", pillars: [], coreSkill: "", targetMarket: "", problemSolved: "", bodyFramework: "practical" };
   const container = el("div", { class: "panel" });
 
   container.appendChild(el("h2", {}, "Setup your content foundation"));
   container.appendChild(el("p", { class: "hint" },
-    "This is niche-agnostic — fill it in for whatever you do (freelancer, coach, agency, creator). Everything downstream (hooks, drafts, planner) uses what you set here."));
+    "This is niche-agnostic — fill it in for whatever you do (freelancer, coach, agency, creator). Everything downstream (plan, hooks, drafts, planner) uses what you set here."));
 
-  const niche = inputField("Niche / what you do", profile.niche, "e.g. WordPress speed optimization for coaches");
-  const audience = textareaField("Audience / ICP — who exactly are you writing for?", profile.audience,
+  container.appendChild(el("button", {
+    class: "secondary",
+    onclick: () => { loadDevMamunPreset(); }
+  }, "Load Dev Mamun preset (quick-start for Mamun's own brand)"));
+
+  container.appendChild(el("h3", {}, "SMPV positioning"));
+  container.appendChild(el("p", { class: "hint" }, SMPV_FRAMEWORK.note));
+  const coreSkill = inputField(SMPV_FRAMEWORK.fields[0].label, profile.coreSkill, SMPV_FRAMEWORK.fields[0].hint);
+  const targetMarket = inputField(SMPV_FRAMEWORK.fields[1].label, profile.targetMarket, SMPV_FRAMEWORK.fields[1].hint);
+  const problemSolved = inputField(SMPV_FRAMEWORK.fields[2].label, profile.problemSolved, SMPV_FRAMEWORK.fields[2].hint);
+  autosaveField("coreSkill", coreSkill.input);
+  autosaveField("targetMarket", targetMarket.input);
+  autosaveField("problemSolved", problemSolved.input);
+  container.appendChild(coreSkill.wrap);
+  container.appendChild(targetMarket.wrap);
+  container.appendChild(problemSolved.wrap);
+
+  const niche = inputField("Niche / what you do (short label)", profile.niche, "e.g. WordPress speed optimization for coaches");
+  const audience = textareaField("Audience / ICP — who exactly are you writing for? (the buyer)", profile.audience,
     "e.g. Established but overworked coaches who already have clients but lose leads to slow follow-up.");
+  container.appendChild(el("p", { class: "hint" },
+    `${AUDIENCE_LAYERS.ifp.label}: ${AUDIENCE_LAYERS.ifp.detail}`));
   const offers = textareaField("What you offer (your ladder, free to paid)", profile.offers,
     "e.g. Free audit -> Speed fix ($500) -> Full system ($2500) -> Monthly care ($200/mo)");
   const voice = inputField("Brand voice (a few words)", profile.voice, "e.g. conversational, honest, no hype");
+
+  const bodyFrameworkSelect = el("select", {
+    onchange: (e) => {
+      const p = Store.getProfile() || {};
+      p.bodyFramework = e.target.value;
+      Store.saveProfile(p);
+    }
+  }, BODY_FRAMEWORKS.map(f => el("option", {
+    value: f.id, selected: (profile.bodyFramework || "practical") === f.id ? "selected" : null
+  }, f.label)));
 
   // Autosave each field on every keystroke so that an unrelated re-render
   // (e.g. clicking a pillar chip) never discards text the user already typed.
@@ -97,6 +128,7 @@ function renderSetup() {
   container.appendChild(audience.wrap);
   container.appendChild(offers.wrap);
   container.appendChild(voice.wrap);
+  container.appendChild(labeledWrap("Body framework (how the AI writes the body of each post)", bodyFrameworkSelect));
 
   container.appendChild(el("h3", {}, "Content pillars (3-4)"));
   container.appendChild(el("p", { class: "hint" }, "Suggestions, click to add: "));
@@ -126,12 +158,18 @@ function renderSetup() {
   container.appendChild(el("button", {
     class: "primary",
     onclick: () => {
+      const current = Store.getProfile() || {};
       const updated = {
+        ...current,
         niche: niche.input.value,
         audience: audience.input.value,
         offers: offers.input.value,
         voice: voice.input.value,
-        pillars: Store.getProfile()?.pillars || []
+        coreSkill: coreSkill.input.value,
+        targetMarket: targetMarket.input.value,
+        problemSolved: problemSolved.input.value,
+        bodyFramework: bodyFrameworkSelect.value,
+        pillars: current.pillars || []
       };
       Store.saveProfile(updated);
       toast("Saved.");
@@ -144,6 +182,30 @@ function renderSetup() {
   container.appendChild(steps);
 
   return container;
+}
+
+// A ready-made example profile so the tool is immediately usable, not just
+// a blank template. Anyone forking this can delete/replace this function —
+// the rest of the app is fully niche-agnostic and doesn't depend on it.
+function loadDevMamunPreset() {
+  Store.saveProfile({
+    niche: "WordPress speed optimization & GoHighLevel automation for coaches",
+    coreSkill: "Websites that book calls + follow-up automation (WordPress + GoHighLevel)",
+    targetMarket: "Coaches and consultants",
+    problemSolved: "Their website doesn't convert visitors into booked calls, and leads go cold because follow-up is manual",
+    audience: "Established but overworked coaches who already have some demand but lose leads to a slow, underperforming site and manual follow-up.",
+    offers: "Free 5-min video audit -> Speed & Booking Fix ($500-900) -> Coach Client System ($2,500-5,000) -> Growth Care ($150-400/mo)",
+    voice: "conversational, honest, no hype, no guru talk",
+    bodyFramework: "practical",
+    pillars: [
+      "ICP problems & awareness (website/follow-up pain points)",
+      "Website & funnel education (how-to)",
+      "Automation & efficiency (time saved, no-shows, follow-up)",
+      "Case studies & personal stories"
+    ]
+  });
+  render();
+  toast("Loaded.");
 }
 
 function autosaveField(key, inputEl) {
@@ -174,6 +236,104 @@ function removePillarTag(index) {
   profile.pillars.splice(index, 1);
   Store.saveProfile(profile);
   render();
+}
+
+// ---------- 1b. Content Plan (bulk idea generation, up to a year ahead) ----------
+function renderContentPlan() {
+  const container = el("div", { class: "panel" });
+  container.appendChild(el("h2", {}, "Content Plan"));
+  container.appendChild(el("p", { class: "hint" },
+    "Generate weeks (or up to a year) of post ideas in one go, rotated across your pillars. " +
+    "This generates IDEAS + a suggested hook pattern only — not full posts — so it's fast and cheap. " +
+    "Review the list, then approve to drop them straight into the Idea Bank."));
+
+  const profile = Store.getProfile() || {};
+  if (!profile.pillars || !profile.pillars.length) {
+    container.appendChild(el("p", { class: "hint" }, "Set your pillars in Setup first."));
+    return container;
+  }
+
+  const weeksInput = el("input", { type: "text", value: "12", placeholder: "weeks (e.g. 12, 26, 52)" });
+  const perWeekInput = el("input", { type: "text", value: "5", placeholder: "ideas per week" });
+  container.appendChild(el("div", { class: "form-row" }, [
+    labeledWrap("Weeks to plan (up to 52)", weeksInput),
+    labeledWrap("Ideas per week", perWeekInput)
+  ]));
+
+  const output = el("div", { class: "ai-output" }, "Nothing generated yet.");
+  let parsedRows = [];
+
+  container.appendChild(el("button", {
+    class: "primary",
+    onclick: async () => {
+      const weeks = Math.max(1, Math.min(52, parseInt(weeksInput.value, 10) || 12));
+      const perWeek = Math.max(1, Math.min(10, parseInt(perWeekInput.value, 10) || 5));
+      if (weeks * perWeek > 260) { output.textContent = "That's too many at once — try a smaller range (max 260 ideas per generation)."; return; }
+      output.textContent = "Generating plan...";
+      try {
+        const result = await generateWithAI(buildPlanPrompt(profile, weeks, perWeek));
+        parsedRows = parsePlanRows(result);
+        renderPlanPreview();
+      } catch (err) {
+        output.textContent = "Error: " + err.message;
+      }
+    }
+  }, "Generate plan"));
+
+  container.appendChild(output);
+
+  const approveBtn = el("button", {
+    class: "secondary",
+    style: "display:none",
+    onclick: () => {
+      parsedRows.forEach(row => {
+        Store.addIdea({
+          text: row.idea,
+          source: "plan",
+          pillar: row.pillar,
+          week: row.week,
+          suggestedHook: row.hookPattern
+        });
+      });
+      toast(`Added ${parsedRows.length} ideas to the Idea Bank.`);
+      parsedRows = [];
+      approveBtn.style.display = "none";
+      output.textContent = "Added to Idea Bank. Generate another batch any time.";
+    }
+  }, "Approve all → add to Idea Bank");
+  container.appendChild(approveBtn);
+
+  function renderPlanPreview() {
+    if (!parsedRows.length) {
+      output.textContent = "Couldn't parse the plan output. Raw response logged to console.";
+      return;
+    }
+    output.innerHTML = "";
+    const list = el("div");
+    parsedRows.forEach(row => {
+      list.appendChild(el("div", { class: "idea-meta" },
+        `Week ${row.week} · ${row.pillar} · hook: ${row.hookPattern}`));
+      list.appendChild(el("div", { class: "idea-text" }, row.idea));
+    });
+    output.appendChild(list);
+    approveBtn.style.display = "inline-block";
+  }
+
+  return container;
+}
+
+// Parses lines like: "Week 1 | Pillar name | Idea sentence | Hook pattern"
+function parsePlanRows(text) {
+  return text.split("\n")
+    .map(line => line.trim())
+    .filter(line => /^week\s*\d+/i.test(line))
+    .map(line => {
+      const parts = line.split("|").map(p => p.trim());
+      if (parts.length < 4) return null;
+      const week = parseInt(parts[0].replace(/[^0-9]/g, ""), 10) || 0;
+      return { week, pillar: parts[1], idea: parts[2], hookPattern: parts[3] };
+    })
+    .filter(Boolean);
 }
 
 // ---------- 2. Idea Bank ----------
@@ -227,7 +387,7 @@ function renderIdeas() {
     const list = el("div", { class: "idea-list" });
     ideas.forEach(idea => {
       list.appendChild(el("div", { class: "idea-card" }, [
-        el("div", { class: "idea-meta" }, `${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}`),
+        el("div", { class: "idea-meta" }, `${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}${idea.week ? " · week " + idea.week : ""}${idea.suggestedHook ? " · suggested hook: " + idea.suggestedHook : ""}`),
         el("div", { class: "idea-text" }, idea.text),
         el("div", { class: "idea-actions" }, [
           el("button", { onclick: () => { setTab("drafts"); state.activeIdeaId = idea.id; render(); } }, "Turn into hooks →"),
@@ -246,6 +406,7 @@ function sourceLabel(source) {
     comment_question: "Comment/DM question",
     mistake_learned: "Lesson learned",
     competitor: "Competitor angle",
+    plan: "From Content Plan",
     other: "Note"
   }[source] || "Note";
 }

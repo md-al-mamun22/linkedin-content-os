@@ -10,11 +10,20 @@ const MODEL_DEFAULTS = {
 
 function buildSystemPrompt(profile) {
   const pillars = (profile.pillars || []).map(p => `- ${p}`).join("\n");
+  const framework = (BODY_FRAMEWORKS.find(f => f.id === profile.bodyFramework) || BODY_FRAMEWORKS[0]);
   return `You are a LinkedIn ghostwriter and content strategist.
+
+## Positioning (SMPV)
+- Core skill (the one thing they're known for): ${profile.coreSkill || "(not set)"}
+- Target market (the one audience they serve): ${profile.targetMarket || "(not set)"}
+- Problem solved for that market: ${profile.problemSolved || "(not set)"}
+Every post should connect back to this triangle.
 
 ## Who you're writing for
 - Niche / industry: ${profile.niche || "(not set)"}
-- Audience (ICP): ${profile.audience || "(not set)"}
+- Audience / ICP (actual buyers): ${profile.audience || "(not set)"}
+- Remember the IFP too: people who never buy but like/comment/share — their
+  engagement is what gets a post shown more widely. Don't write only to the buyer.
 - What they offer: ${profile.offers || "(not set)"}
 - Brand voice: ${profile.voice || "conversational, honest, no hype"}
 
@@ -24,8 +33,8 @@ ${pillars || "(no pillars set yet)"}
 ## Hard rules for hooks (first 1-3 lines)
 ${HOOK_RULES.map(r => `- ${r}`).join("\n")}
 
-## Hard rules for the body
-${BODY_RULES.map(r => `- ${r}`).join("\n")}
+## Body framework in use: ${framework.label}
+${framework.rules.map(r => `- ${r}`).join("\n")}
 
 ## Critical honesty rule
 Never invent a statistic, client result, number of clients, or story that
@@ -107,6 +116,40 @@ each using a DIFFERENT pattern from this list:
 ${patterns}
 
 Format your answer as a numbered list: "1. [Pattern name] — hook text".`;
+}
+
+// Builds the instruction for bulk idea generation (the "content plan" feature).
+// Keeps output to IDEAS + HOOKS only (not full drafts) so a year's worth of
+// planning stays affordable and fast — full drafts are generated later,
+// per-idea, in Hooks & Drafts.
+function buildPlanPrompt(profile, weeks, postsPerWeek) {
+  const pillars = (profile.pillars || []);
+  const pillarList = pillars.length ? pillars.map(p => `- ${p}`).join("\n") : "- (no pillars set — invent 3-4 sensible ones from the niche)";
+  return `Generate a ${weeks}-week content plan, ${postsPerWeek} post ideas per week
+(total ${weeks * postsPerWeek} ideas), for this account:
+
+- Core skill: ${profile.coreSkill || profile.niche || "(not set)"}
+- Target market: ${profile.targetMarket || profile.audience || "(not set)"}
+- Problem solved: ${profile.problemSolved || "(not set)"}
+
+Content pillars to rotate through (never repeat the same pillar two ideas in a row):
+${pillarList}
+
+For each idea give exactly:
+- week number
+- pillar (must be one of the pillars above)
+- a one-sentence idea/angle (not a full post — just what it's about)
+- a single suggested hook pattern name (from: Loss, POV, Before/After,
+  Contrast/Bold claim, Number/Result, Confession, Mistake, Secret/overlooked,
+  List promise)
+
+These are PLANNING ideas, not finished posts — keep each idea to one line.
+Do not invent fake client results, names, or statistics; keep ideas generic
+enough that the user fills in their own real examples later.
+
+Format strictly as one line per idea:
+"Week <n> | <pillar> | <idea sentence> | <hook pattern name>"
+No other text before or after the list.`;
 }
 
 // Builds the exact instruction sent to the model for full draft generation.
