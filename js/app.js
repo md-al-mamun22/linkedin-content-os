@@ -453,8 +453,15 @@ function renderIdeaCard(idea) {
         if (pattern) resultBox.appendChild(el("div", { class: "idea-meta" }, "Hook pattern used: " + pattern));
         resultBox.appendChild(el("div", { class: "idea-meta" }, "✓ Saved to Drafts automatically"));
         resultBox.appendChild(el("pre", { class: "draft-text" }, post));
+        let imageWidget = null;
         const actions = el("div", {}, [
           el("button", { onclick: () => copyToClipboard(post) }, "Copy"),
+          el("button", { class: "secondary", onclick: (e) => {
+            if (imageWidget) { imageWidget.remove(); imageWidget = null; e.target.textContent = "🖼 Create image"; return; }
+            imageWidget = buildImageCardWidget(extractHeadlineFromPost(post));
+            resultBox.appendChild(imageWidget);
+            e.target.textContent = "Hide image";
+          } }, "🖼 Create image"),
           el("button", { class: "secondary", onclick: () => { setTab("export"); state.activeIdeaId = idea.id; render(); } }, "Go to Export →"),
           el("button", { class: "danger", onclick: () => {
             Store.deleteDraft(saved.id);
@@ -652,12 +659,19 @@ function renderExport() {
   } else {
     drafts.forEach(d => {
       const text = (d.hook ? d.hook + "\n\n" : "") + (d.body || "");
-      container.appendChild(el("div", { class: "idea-card" }, [
+      const cardBox = el("div", { class: "idea-card" }, [
         el("div", { class: "idea-meta" }, d.pillar || "(no pillar)"),
         el("pre", { class: "draft-text" }, text),
         el("button", { onclick: () => copyToClipboard(text) }, "Copy"),
+        el("button", { class: "secondary", onclick: (e) => {
+          const existing = cardBox.querySelector(".image-card-widget");
+          if (existing) { existing.remove(); e.target.textContent = "🖼 Create image"; return; }
+          cardBox.appendChild(buildImageCardWidget(extractHeadlineFromPost(d.body)));
+          e.target.textContent = "Hide image";
+        } }, "🖼 Create image"),
         el("button", { class: "danger", onclick: () => { Store.deleteDraft(d.id); render(); } }, "Delete")
-      ]));
+      ]);
+      container.appendChild(cardBox);
     });
   }
 

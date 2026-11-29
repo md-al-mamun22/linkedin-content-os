@@ -171,6 +171,27 @@ button:hover { opacity: 0.9; }
 
 .draft-text { white-space: pre-wrap; font-family: inherit; }
 
+.image-card-widget {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.image-card-widget textarea { min-height: 60px; }
+.image-card-widget button { align-self: flex-start; }
+.image-card-canvas {
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  align-self: flex-start;
+}
+
 .toast {
   position: fixed;
   bottom: 20px;
