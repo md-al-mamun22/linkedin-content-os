@@ -1,0 +1,218 @@
+// Optional cloud sync (Firebase) — cross-device backup + future multi-user
+// access. Falls back silently to localStorage-only if Firebase can't be
+// reached or the user never signs in; nothing about the app breaks either way.
+//
+// Only these pieces of data are ever synced to the cloud: profile, ideas,
+// drafts, plan, planPreview. The AI provider / API key (Settings tab) is
+// NEVER sent anywhere — it stays local-only, same as before this feature.
+
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBgtT8MaTwUpDoon5G5YLRDrddMWfOpPIM",
+  authDomain: "linkedin-content-os-2eea4.firebaseapp.com",
+  projectId: "linkedin-content-os-2eea4",
+  storageBucket: "linkedin-content-os-2eea4.firebasestorage.app",
+  messagingSenderId: "572455305423",
+  appId: "1:572455305423:web:132f5d941de39c6f2cb7ba"
+};
+
+const SYNC_KEYS = ["profile", "ideas", "drafts", "plan", "planPreview"];
+
+let fbAuth = null;
+let fbDb = null;
+let currentUser = null;
+let unsubscribeSnapshot = null;
+let suppressNextSnapshot = false;
+let writeTimers = {};
+let syncStatus = "offline"; // offline | synced | syncing | error
+
+function capitalize(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function getLocal(key) {
+  return Store["get" + capitalize(key)]();
+}
+
+function setLocal(key, value) {
+  if (value === undefined || value === null) return;
+  Store["save" + capitalize(key)](value);
+}
+
+function readAllLocal() {
+  const out = {};
+  SYNC_KEYS.forEach(k => { out[k] = getLocal(k); });
+  return out;
+}
+
+function writeAllLocal(data) {
+  SYNC_KEYS.forEach(k => {
+    if (Object.prototype.hasOwnProperty.call(data, k)) setLocal(k, data[k]);
+  });
+}
+
+function userDocRef(uid) {
+  return fbDb.collection("users").doc(uid);
+}
+
+function initFirebase() {
+  try {
+    if (typeof firebase === "undefined") return false;
+    firebase.initializeApp(FIREBASE_CONFIG);
+    fbAuth = firebase.auth();
+    fbDb = firebase.firestore();
+    return true;
+  } catch (e) {
+    console.warn("Firebase unavailable, continuing local-only:", e);
+    return false;
+  }
+}
+
+function wrapStoreForSync() {
+  SYNC_KEYS.forEach(key => {
+    const methodName = "save" + capitalize(key);
+    const original = Store[methodName];
+    Store[methodName] = function (value) {
+      original(value);
+      scheduleCloudWrite(key, value);
+    };
+  });
+}
+
+function scheduleCloudWrite(key, value) {
+  if (!currentUser) return;
+  clearTimeout(writeTimers[key]);
+  setSyncStatus("syncing");
+  writeTimers[key] = setTimeout(() => {
+    suppressNextSnapshot = true;
+    userDocRef(currentUser.uid).set(
+      { [key]: value, updatedAt: firebase.firestore.FieldValue.serverTimestamp() },
+      { merge: true }
+    ).then(() => setSyncStatus("synced"))
+      .catch(e => {
+        console.warn("Cloud sync write failed for", key, e);
+        setSyncStatus("error");
+      });
+  }, 800);
+}
+
+function startListening() {
+  if (unsubscribeSnapshot) unsubscribeSnapshot();
+  unsubscribeSnapshot = userDocRef(currentUser.uid).onSnapshot(doc => {
+    if (suppressNextSnapshot) { suppressNextSnapshot = false; return; }
+    if (!doc.exists) return;
+    writeAllLocal(doc.data());
+    // Data changed from another device/tab — reload so this tab reflects it.
+    location.reload();
+  }, e => {
+    console.warn("Cloud sync listener error:", e);
+    setSyncStatus("error");
+  });
+}
+
+function handleSignedIn(user) {
+  currentUser = user;
+  setSyncStatus("syncing");
+  renderSyncBar();
+  const ref = userDocRef(user.uid);
+  ref.get().then(doc => {
+    if (doc.exists) {
+      // Cloud already has data for this account — treat it as the source of
+      // truth and pull it down onto this device.
+      writeAllLocal(doc.data());
+      startListening();
+      setSyncStatus("synced");
+      location.reload();
+    } else {
+      // First time this account has signed in — seed the cloud with
+      // whatever is already on this device.
+      const localData = readAllLocal();
+      ref.set({ ...localData, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true })
+        .then(() => {
+          startListening();
+          setSyncStatus("synced");
+          renderSyncBar();
+        })
+        .catch(e => {
+          console.warn("Could not seed cloud sync:", e);
+          setSyncStatus("error");
+        });
+    }
+  }).catch(e => {
+    console.warn("Could not reach cloud sync:", e);
+    setSyncStatus("error");
+    renderSyncBar();
+  });
+}
+
+function handleSignedOut() {
+  currentUser = null;
+  if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
+  setSyncStatus("offline");
+  renderSyncBar();
+}
+
+function signIn() {
+  if (!fbAuth) return;
+  setSyncStatus("syncing");
+  renderSyncBar();
+  const provider = new firebase.auth.GoogleAuthProvider();
+  fbAuth.signInWithPopup(provider).catch(e => {
+    console.warn("Sign-in failed:", e);
+    setSyncStatus("offline");
+    renderSyncBar();
+  });
+}
+
+function signOutUser() {
+  if (!fbAuth) return;
+  fbAuth.signOut();
+}
+
+function setSyncStatus(s) {
+  syncStatus = s;
+  renderSyncBar();
+}
+
+function renderSyncBar() {
+  const bar = document.getElementById("sync-bar");
+  if (!bar) return;
+  bar.innerHTML = "";
+
+  const dot = document.createElement("span");
+  dot.className = "sync-dot" + (syncStatus === "error" ? " offline" : syncStatus === "syncing" ? " syncing" : "");
+  bar.appendChild(dot);
+
+  const label = document.createElement("span");
+  if (currentUser) {
+    label.textContent = currentUser.email || "Signed in";
+  } else if (syncStatus === "error") {
+    label.textContent = "Sync unavailable — saved on this device only";
+  } else {
+    label.textContent = "Saved on this device only";
+  }
+  bar.appendChild(label);
+
+  const btn = document.createElement("button");
+  if (currentUser) {
+    btn.className = "secondary";
+    btn.textContent = "Sign out";
+    btn.onclick = signOutUser;
+  } else {
+    btn.textContent = "Sign in with Google";
+    btn.onclick = signIn;
+  }
+  bar.appendChild(btn);
+}
+
+(function boot() {
+  renderSyncBar();
+  if (!initFirebase()) {
+    setSyncStatus("offline");
+    return;
+  }
+  wrapStoreForSync();
+  fbAuth.onAuthStateChanged(user => {
+    if (user) handleSignedIn(user);
+    else handleSignedOut();
+  });
+})();
