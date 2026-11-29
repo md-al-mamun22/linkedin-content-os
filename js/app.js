@@ -283,6 +283,19 @@ function renderContentPlan() {
   const output = el("div", { class: "ai-output" }, "Nothing generated yet.");
   let parsedRows = [];
 
+  // Restore a not-yet-approved batch from a previous page load, so a reload
+  // (or closing the tab before clicking Approve) never silently loses it.
+  const savedPreview = Store.getPlanPreview();
+  if (savedPreview && savedPreview.rows && savedPreview.rows.length) {
+    unit = savedPreview.unit || "week";
+    unitSelect.value = unit;
+    countInput.value = String(savedPreview.count || (unit === "day" ? 1 : 12));
+    perUnitInput.value = String(savedPreview.perUnit || (unit === "day" ? 1 : 5));
+    countLabel.textContent = unit === "day" ? "Days to plan (up to 365)" : "Weeks to plan (up to 52)";
+    perUnitLabel.textContent = unit === "day" ? "Ideas per day" : "Ideas per week";
+    parsedRows = savedPreview.rows;
+  }
+
   container.appendChild(el("button", {
     class: "primary",
     onclick: async () => {
@@ -294,6 +307,7 @@ function renderContentPlan() {
       try {
         const result = await generateWithAI(buildPlanPrompt(profile, count, perUnit, unit));
         parsedRows = parsePlanRows(result, unit);
+        Store.savePlanPreview({ rows: parsedRows, unit, count, perUnit });
         renderPlanPreview();
       } catch (err) {
         output.textContent = "Error: " + err.message;
@@ -318,11 +332,17 @@ function renderContentPlan() {
       });
       toast(`Added ${parsedRows.length} ideas to the Idea Bank.`);
       parsedRows = [];
+      Store.clearPlanPreview();
       approveBtn.style.display = "none";
       output.textContent = "Added to Idea Bank. Generate another batch any time.";
     }
   }, "Approve all → add to Idea Bank");
   container.appendChild(approveBtn);
+
+  if (parsedRows.length) {
+    renderPlanPreview();
+    output.insertBefore(el("p", { class: "hint" }, "Restored from your last unapproved batch — approve it or generate a new one."), output.firstChild);
+  }
 
   function renderPlanPreview() {
     if (!parsedRows.length) {
@@ -426,15 +446,21 @@ function renderIdeaCard(idea) {
       try {
         const raw = await generateWithAI(buildFullPostPrompt(idea));
         const { pattern, post } = splitFullPostResponse(raw);
+        // Save immediately — don't wait for a manual click — so a reload,
+        // a tab switch, or closing the browser never loses a generated post.
+        const saved = Store.addDraft({ ideaId: idea.id, pillar: idea.pillar || "", hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
         resultBox.innerHTML = "";
         if (pattern) resultBox.appendChild(el("div", { class: "idea-meta" }, "Hook pattern used: " + pattern));
+        resultBox.appendChild(el("div", { class: "idea-meta" }, "✓ Saved to Drafts automatically"));
         resultBox.appendChild(el("pre", { class: "draft-text" }, post));
         const actions = el("div", {}, [
           el("button", { onclick: () => copyToClipboard(post) }, "Copy"),
-          el("button", { class: "secondary", onclick: () => {
-            Store.addDraft({ ideaId: idea.id, pillar: idea.pillar || "", hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
-            toast("Saved to Drafts.");
-          } }, "Save to Drafts")
+          el("button", { class: "secondary", onclick: () => { setTab("export"); state.activeIdeaId = idea.id; render(); } }, "Go to Export →"),
+          el("button", { class: "danger", onclick: () => {
+            Store.deleteDraft(saved.id);
+            resultBox.style.display = "none";
+            toast("Removed — generate again any time.");
+          } }, "Not this one, remove")
         ]);
         resultBox.appendChild(actions);
       } catch (err) {

@@ -7,6 +7,7 @@ const STORE_KEYS = {
   ideas: "contentos_ideas",          // idea bank entries
   drafts: "contentos_drafts",        // generated hooks/drafts
   plan: "contentos_plan",            // batch planner assignments (day -> draftId)
+  planPreview: "contentos_plan_preview", // last generated (not-yet-approved) Content Plan batch, so a reload doesn't lose it
   settings: "contentos_settings"     // AI provider + api key (local only)
 };
 
@@ -74,6 +75,15 @@ const Store = {
   },
   savePlan(plan) {
     saveJSON(STORE_KEYS.plan, plan);
+  },
+  getPlanPreview() {
+    return loadJSON(STORE_KEYS.planPreview, null);
+  },
+  savePlanPreview(preview) {
+    saveJSON(STORE_KEYS.planPreview, preview);
+  },
+  clearPlanPreview() {
+    localStorage.removeItem(STORE_KEYS.planPreview);
   },
   getSettings() {
     return loadJSON(STORE_KEYS.settings, { provider: "anthropic", apiKey: "", model: "" });
