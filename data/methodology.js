@@ -179,9 +179,22 @@ const DEFAULT_PILLAR_SUGGESTIONS = [
   "Personal / founder story"
 ];
 
+// "Unslop" rules — write like a person, not like a generic AI assistant.
+// Keeps generated posts from reading as obvious AI output.
+const ANTI_SLOP_RULES = [
+  "No em dashes anywhere in the post.",
+  "No formulaic rule-of-three lists (\"X, Y, and Z\") used as a crutch — only use three items when there really are three, not as a rhythm habit.",
+  "No bullet lists with bold mini-headers (e.g. '**Speed:** ...'). Write in plain sentences and short lines instead.",
+  "Banned stock phrases: 'in today's fast-paced world', 'let's dive in', 'at the end of the day', 'game-changer', 'unlock', 'unleash', 'in conclusion', 'it's important to note', 'navigating the landscape of', 'delve into', 'moreover', 'furthermore'.",
+  "No 'atmospheric opener' scene-setting ('Picture this:', 'Imagine a world where...') unless the idea is genuinely a story that needs it.",
+  "No manufactured, tidy 'moral of the story' closing line that just restates the hook in different words — end on the P.S. question/CTA instead, nothing after it.",
+  "Vary sentence length on purpose — don't fall into a rhythm of every sentence being 4-7 words long.",
+  "Sound like a specific person with specific opinions, not a neutral summary of the topic."
+];
+
 if (typeof module !== "undefined") {
   module.exports = {
     HOOK_PATTERNS, HOOK_RULES, BODY_FRAMEWORKS, METHODOLOGY_STEPS,
-    DEFAULT_PILLAR_SUGGESTIONS, SMPV_FRAMEWORK, AUDIENCE_LAYERS
+    DEFAULT_PILLAR_SUGGESTIONS, SMPV_FRAMEWORK, AUDIENCE_LAYERS, ANTI_SLOP_RULES
   };
 }

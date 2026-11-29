@@ -36,6 +36,9 @@ ${HOOK_RULES.map(r => `- ${r}`).join("\n")}
 ## Body framework in use: ${framework.label}
 ${framework.rules.map(r => `- ${r}`).join("\n")}
 
+## Writing like a person, not an AI (hard rules)
+${ANTI_SLOP_RULES.map(r => `- ${r}`).join("\n")}
+
 ## Critical honesty rule
 Never invent a statistic, client result, number of clients, or story that
 wasn't given to you in the idea/input. If a claim needs a real number you
@@ -150,6 +153,37 @@ enough that the user fills in their own real examples later.
 Format strictly as one line per idea:
 "Week <n> | <pillar> | <idea sentence> | <hook pattern name>"
 No other text before or after the list.`;
+}
+
+// One-click: idea in, full ready-to-paste post out (hook + body in a single
+// call). This is the fast everyday path. The slower Hooks & Drafts flow
+// (pick a hook yourself, then draft) still exists for when you want control.
+function buildFullPostPrompt(idea) {
+  const patterns = HOOK_PATTERNS.map(p => `- ${p.label}: ${p.description}`).join("\n");
+  return `Idea / raw note: "${idea.text}"
+Pillar: ${idea.pillar || "(unspecified)"}
+Source: ${idea.source || "(unspecified)"}
+${idea.suggestedHook ? `Suggested hook pattern for this idea: ${idea.suggestedHook} (use it unless a different pattern clearly fits better)` : ""}
+
+Write ONE complete, ready-to-paste LinkedIn post for this idea, start to finish:
+1. Pick whichever hook pattern fits this idea best from:
+${patterns}
+2. Write the hook (first 1-3 lines) using that pattern.
+3. Write the full body that follows, using the body framework and rules you were given.
+
+Output format — exactly two parts, nothing else:
+Line 1: "HOOK_PATTERN: <pattern name>"
+Then a blank line, then the complete post (hook + body together, ready to paste as-is).`;
+}
+
+// Strips the "HOOK_PATTERN: X" line a full-post generation starts with,
+// returning { pattern, post }.
+function splitFullPostResponse(raw) {
+  const match = raw.match(/^HOOK_PATTERN:\s*(.+?)\s*\n+([\s\S]*)$/i);
+  if (match) {
+    return { pattern: match[1].trim(), post: match[2].trim() };
+  }
+  return { pattern: "", post: raw.trim() };
 }
 
 // Builds the exact instruction sent to the model for full draft generation.

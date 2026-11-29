@@ -385,19 +385,51 @@ function renderIdeas() {
     container.appendChild(el("p", { class: "hint" }, "No ideas yet."));
   } else {
     const list = el("div", { class: "idea-list" });
-    ideas.forEach(idea => {
-      list.appendChild(el("div", { class: "idea-card" }, [
-        el("div", { class: "idea-meta" }, `${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}${idea.week ? " · week " + idea.week : ""}${idea.suggestedHook ? " · suggested hook: " + idea.suggestedHook : ""}`),
-        el("div", { class: "idea-text" }, idea.text),
-        el("div", { class: "idea-actions" }, [
-          el("button", { onclick: () => { setTab("drafts"); state.activeIdeaId = idea.id; render(); } }, "Turn into hooks →"),
-          el("button", { class: "danger", onclick: () => { Store.deleteIdea(idea.id); render(); } }, "Delete")
-        ])
-      ]));
-    });
+    ideas.forEach(idea => list.appendChild(renderIdeaCard(idea)));
     container.appendChild(list);
   }
   return container;
+}
+
+// One idea card: metadata, the idea text, and the fast "generate the whole
+// post right here, right now" path, plus the slower manual hooks/drafts path.
+function renderIdeaCard(idea) {
+  const resultBox = el("div", { class: "ai-output", style: "display:none" });
+  const genBtn = el("button", {
+    class: "primary",
+    onclick: async () => {
+      resultBox.style.display = "block";
+      resultBox.textContent = "Generating...";
+      try {
+        const raw = await generateWithAI(buildFullPostPrompt(idea));
+        const { pattern, post } = splitFullPostResponse(raw);
+        resultBox.innerHTML = "";
+        if (pattern) resultBox.appendChild(el("div", { class: "idea-meta" }, "Hook pattern used: " + pattern));
+        resultBox.appendChild(el("pre", { class: "draft-text" }, post));
+        const actions = el("div", {}, [
+          el("button", { onclick: () => copyToClipboard(post) }, "Copy"),
+          el("button", { class: "secondary", onclick: () => {
+            Store.addDraft({ ideaId: idea.id, pillar: idea.pillar || "", hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
+            toast("Saved to Drafts.");
+          } }, "Save to Drafts")
+        ]);
+        resultBox.appendChild(actions);
+      } catch (err) {
+        resultBox.textContent = "Error: " + err.message;
+      }
+    }
+  }, "⚡ Generate post now");
+
+  return el("div", { class: "idea-card" }, [
+    el("div", { class: "idea-meta" }, `${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}${idea.week ? " · week " + idea.week : ""}${idea.suggestedHook ? " · suggested hook: " + idea.suggestedHook : ""}`),
+    el("div", { class: "idea-text" }, idea.text),
+    el("div", { class: "idea-actions" }, [
+      genBtn,
+      el("button", { class: "secondary", onclick: () => { setTab("drafts"); state.activeIdeaId = idea.id; render(); } }, "Pick hook manually →"),
+      el("button", { class: "danger", onclick: () => { Store.deleteIdea(idea.id); render(); } }, "Delete")
+    ]),
+    resultBox
+  ]);
 }
 
 function sourceLabel(source) {
