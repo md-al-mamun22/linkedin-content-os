@@ -21,7 +21,6 @@ let fbAuth = null;
 let fbDb = null;
 let currentUser = null;
 let unsubscribeSnapshot = null;
-let suppressNextSnapshot = false;
 let writeTimers = {};
 let syncStatus = "offline"; // offline | synced | syncing | error
 
@@ -47,6 +46,18 @@ function readAllLocal() {
 function writeAllLocal(data) {
   SYNC_KEYS.forEach(k => {
     if (Object.prototype.hasOwnProperty.call(data, k)) setLocal(k, data[k]);
+  });
+}
+
+// True when every synced key in `data` already matches what's stored
+// locally — i.e. this snapshot is just the echo of our own write(s), not a
+// real change from another device. Comparing content (instead of a
+// suppress-the-next-event flag) is immune to multiple writes landing close
+// together and producing more or fewer snapshot events than writes.
+function matchesLocal(data) {
+  return SYNC_KEYS.every(k => {
+    if (!Object.prototype.hasOwnProperty.call(data, k)) return true;
+    return JSON.stringify(data[k]) === JSON.stringify(getLocal(k));
   });
 }
 
@@ -92,7 +103,6 @@ function scheduleCloudWrite(key, value) {
   clearTimeout(writeTimers[key]);
   setSyncStatus("syncing");
   writeTimers[key] = setTimeout(() => {
-    suppressNextSnapshot = true;
     userDocRef(currentUser.uid).set(
       { [key]: value, updatedAt: firebase.firestore.FieldValue.serverTimestamp() },
       { merge: true }
@@ -107,9 +117,15 @@ function scheduleCloudWrite(key, value) {
 function startListening() {
   if (unsubscribeSnapshot) unsubscribeSnapshot();
   unsubscribeSnapshot = userDocRef(currentUser.uid).onSnapshot(doc => {
-    if (suppressNextSnapshot) { suppressNextSnapshot = false; return; }
     if (!doc.exists) return;
-    writeAllLocal(doc.data());
+    const data = doc.data();
+    // Echo of our own write (or no real change) — nothing to do. Checking
+    // actual content, instead of a one-shot "suppress the next event" flag,
+    // avoids both missing a real external change and (worse) getting stuck
+    // re-rendering in a loop when several of our own writes land close
+    // together and produce a different number of snapshot events than writes.
+    if (matchesLocal(data)) return;
+    writeAllLocal(data);
     // Data changed from another device/tab — re-render so this tab reflects
     // it. A full page reload isn't needed (render() always reads fresh from
     // Store) and was causing a reload loop: a reload re-fires
@@ -130,11 +146,15 @@ function handleSignedIn(user) {
   ref.get().then(doc => {
     if (doc.exists) {
       // Cloud already has data for this account — treat it as the source of
-      // truth and pull it down onto this device.
-      writeAllLocal(doc.data());
+      // truth and pull it down onto this device. Only re-render if something
+      // actually changed (this runs on every normal page load for an
+      // already-signed-in user, not just real cross-device updates).
+      const data = doc.data();
+      const changed = !matchesLocal(data);
+      writeAllLocal(data);
       startListening();
       setSyncStatus("synced");
-      refreshUI();
+      if (changed) refreshUI();
     } else {
       // First time this account has signed in — seed the cloud with
       // whatever is already on this device.
