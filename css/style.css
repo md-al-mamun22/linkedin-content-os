@@ -309,6 +309,67 @@ textarea:focus-visible {
   align-self: flex-start;
 }
 
+/* Mock-up of how a generated post will look on LinkedIn. Visual only —
+   nothing here is ever sent to LinkedIn; the app has no posting integration
+   (see /areas/content-os-tool.md: posting needs LinkedIn's official API). */
+.li-preview-wrap { margin-top: 16px; }
+.li-preview-label { margin-bottom: 8px; }
+.li-preview {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  max-width: 560px;
+  box-shadow: 0 2px 10px rgba(27, 33, 48, 0.08);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: rgba(0, 0, 0, 0.9);
+}
+.li-preview-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+.li-avatar {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-on);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 1.15rem;
+}
+.li-name { font-weight: 600; }
+.li-headline, .li-meta { color: rgba(0, 0, 0, 0.6); font-size: 0.78rem; }
+.li-body { white-space: pre-wrap; margin-bottom: 10px; }
+.li-fold {
+  border-top: 1px dashed var(--border);
+  margin: 8px 0;
+  padding-top: 6px;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent-light);
+}
+.li-text-rest { color: rgba(0, 0, 0, 0.9); }
+.li-reactions {
+  font-size: 0.85rem;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  color: rgba(0, 0, 0, 0.6);
+}
+.li-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.li-actions span { color: rgba(0, 0, 0, 0.6); font-size: 0.85rem; font-weight: 600; }
+
 .toast {
   position: fixed;
   bottom: 20px;

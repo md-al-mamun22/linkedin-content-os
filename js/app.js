@@ -137,6 +137,18 @@ function renderSetup() {
   detailsSection.appendChild(labeledWrap("Body framework (how the AI writes the body of each post)", bodyFrameworkSelect));
   container.appendChild(detailsSection);
 
+  const previewSection = el("div", { class: "section" });
+  previewSection.appendChild(el("h3", {}, "LinkedIn preview details"));
+  previewSection.appendChild(el("p", { class: "hint" },
+    "Used only to show you a mock-up of how a generated post will look on LinkedIn (Idea Bank / Drafts). Nothing here is ever sent anywhere."));
+  const displayName = inputField("Your name (as it appears on LinkedIn)", profile.displayName, "e.g. Md Al Mamun");
+  const headline = inputField("Your LinkedIn headline", profile.headline, "e.g. WordPress + GoHighLevel systems for coaches");
+  autosaveField("displayName", displayName.input);
+  autosaveField("headline", headline.input);
+  previewSection.appendChild(displayName.wrap);
+  previewSection.appendChild(headline.wrap);
+  container.appendChild(previewSection);
+
   const pillarsSection = el("div", { class: "section" });
   pillarsSection.appendChild(el("h3", {}, "Content pillars (3-4)"));
   pillarsSection.appendChild(el("p", { class: "hint" }, "Suggestions, click to add: "));
@@ -471,6 +483,7 @@ function renderIdeaCard(idea) {
         if (pattern) resultBox.appendChild(el("div", { class: "idea-meta" }, "Hook pattern used: " + pattern));
         resultBox.appendChild(el("div", { class: "idea-meta" }, "✓ Saved to Drafts automatically"));
         resultBox.appendChild(el("pre", { class: "draft-text" }, post));
+        resultBox.appendChild(renderLinkedInPreview(post));
         let imageWidget = null;
         const actions = el("div", {}, [
           el("button", { onclick: () => copyToClipboard(post) }, "Copy"),
@@ -581,16 +594,19 @@ function renderDrafts() {
   const chosenHookInput = el("textarea", { rows: "2", placeholder: "Paste or write the hook you want to open with" });
   container.appendChild(labeledWrap("Chosen hook", chosenHookInput));
   const draftOutput = el("div", { class: "ai-output" });
+  const draftPreview = el("div", {});
   const genDraftBtn = el("button", {
     class: "primary",
     onclick: async () => {
       if (!chosenHookInput.value.trim()) { draftOutput.textContent = "Pick/write a hook first."; return; }
       genDraftBtn.disabled = true;
       draftOutput.textContent = "Generating...";
+      draftPreview.innerHTML = "";
       try {
         const result = await generateWithAI(buildDraftPrompt(idea, chosenHookInput.value.trim()));
         draftOutput.textContent = result;
         draftOutput.dataset.lastDraft = result;
+        draftPreview.appendChild(renderLinkedInPreview(result));
       } catch (err) {
         draftOutput.textContent = "Error: " + err.message;
       } finally {
@@ -600,6 +616,7 @@ function renderDrafts() {
   }, "Generate full draft");
   container.appendChild(genDraftBtn);
   container.appendChild(draftOutput);
+  container.appendChild(draftPreview);
 
   container.appendChild(el("button", {
     class: "secondary",
@@ -620,6 +637,58 @@ function renderDrafts() {
 }
 
 function truncate(s, n) { return s.length > n ? s.slice(0, n) + "…" : s; }
+
+// ---------- LinkedIn post preview (mock-up only, nothing is actually posted) ----------
+// LinkedIn folds a post behind "…see more" at roughly 210 characters — same
+// number the methodology (data/methodology.js) already tells the AI to write
+// hooks under. Find a clean break (newline, else space) near that point so
+// the fold marker doesn't land mid-word.
+function findFoldPoint(text, target) {
+  if (text.length <= target) return text.length;
+  const nl = text.lastIndexOf("\n", target);
+  if (nl > target * 0.5) return nl;
+  const sp = text.lastIndexOf(" ", target);
+  if (sp > target * 0.5) return sp;
+  return target;
+}
+
+function renderLinkedInPreview(postText) {
+  const profile = Store.getProfile() || {};
+  const name = (profile.displayName || "").trim() || "Your Name";
+  const headline = (profile.headline || "").trim() || "Add your name + headline in Setup for an accurate preview";
+  const initial = name.trim().charAt(0).toUpperCase() || "Y";
+  const foldAt = findFoldPoint(postText, 210);
+  const before = postText.slice(0, foldAt);
+  const after = postText.slice(foldAt).trim();
+
+  const bodyChildren = [el("span", {}, before)];
+  if (after) {
+    bodyChildren.push(el("div", { class: "li-fold" }, "↑ visible before “…see more” is tapped (~210 characters)"));
+    bodyChildren.push(el("span", { class: "li-text-rest" }, after));
+  }
+
+  return el("div", { class: "li-preview-wrap" }, [
+    el("p", { class: "hint li-preview-label" }, "Preview — roughly how this looks as a LinkedIn post:"),
+    el("div", { class: "li-preview" }, [
+      el("div", { class: "li-preview-head" }, [
+        el("div", { class: "li-avatar" }, initial),
+        el("div", { class: "li-id" }, [
+          el("div", { class: "li-name" }, name),
+          el("div", { class: "li-headline" }, headline),
+          el("div", { class: "li-meta" }, "Now · 🌐")
+        ])
+      ]),
+      el("div", { class: "li-body" }, bodyChildren),
+      el("div", { class: "li-reactions" }, "👍 ❤️ 💡"),
+      el("div", { class: "li-actions" }, [
+        el("span", {}, "👍 Like"),
+        el("span", {}, "💬 Comment"),
+        el("span", {}, "🔁 Repost"),
+        el("span", {}, "✉️ Send")
+      ])
+    ])
+  ]);
+}
 
 // ---------- 4. Batch Planner ----------
 function renderPlanner() {
