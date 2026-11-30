@@ -65,7 +65,18 @@ function matchesLocal(data) {
 // app.js) always reads fresh from Store/localStorage, so this is enough to
 // reflect pulled-down cloud data — and unlike location.reload(), it can
 // never re-trigger onAuthStateChanged and loop.
+//
+// Skipped while the user has a text field focused (e.g. editing Settings,
+// which has no autosave): render() wipes and rebuilds the whole page, which
+// would silently throw away whatever they're mid-typing the moment a
+// background sync event (from this tab or another open tab/device) comes
+// in. The data itself is already saved to Store either way — only the
+// redraw is deferred until they're done editing (next click, tab switch,
+// or save), so nothing is lost.
 function refreshUI() {
+  const active = document.activeElement;
+  const isEditing = active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+  if (isEditing) return;
   if (typeof render === "function") render();
   else location.reload();
 }
