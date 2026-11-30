@@ -280,7 +280,7 @@ No other text before or after the list.`;
 // (e.g. Growth, Authority, Growth, Authority, Meme, Sales, Personal). The type
 // of each slot is decided by the app, not by the model, so the rhythm can never
 // drift. The model only picks the pillar, the idea and the hook pattern.
-function buildTemplatePlanPrompt(profile, weeks) {
+function buildTemplatePlanPrompt(profile, weeks, avoidIdeas = []) {
   const template = getWeeklyTemplate(profile);
   const pillars = (profile.pillars || []);
   const pillarList = pillars.length ? pillars.map(p => `- ${p}`).join("\n") : "- (no pillars set, invent 3-4 sensible ones from the niche)";
@@ -288,6 +288,9 @@ function buildTemplatePlanPrompt(profile, weeks) {
     const t = postTypeById(id);
     return `- Day ${i + 1}: ${t.label}. ${t.goal}`;
   }).join("\n");
+  const avoidBlock = avoidIdeas.length
+    ? `\nIdeas the user already has (do NOT repeat or closely reword any of these, pick different angles):\n${avoidIdeas.map(t => `- ${t}`).join("\n")}\n`
+    : "";
   return `Generate a ${weeks}-week content plan with exactly 7 post ideas per week
 (total ${weeks * 7} ideas), for this account:
 
@@ -317,6 +320,18 @@ Rules for the ideas:
   "the day I almost quit X"), never a made-up story.
 - A Sales idea must point to the offer above, not to a made-up offer.
 
+Variety rules (important, the plan must not feel repetitive):
+- Every idea needs its own distinct angle. No two ideas in the plan may teach or
+  tell the same thing, even in different words.
+- Spread the ideas across many different sub-topics of the core skill and the
+  problems the target market has. Do not circle around one or two topics.
+- Do not reuse the same key phrase (for example the same two or three nouns) in
+  more than three ideas across the whole plan.
+- Hook patterns: do not use the same hook pattern for more than two ideas in a
+  week.
+- Sales ideas: each Sales idea must focus on a different part of the offer and
+  use different wording for the call to action than the other Sales ideas.
+${avoidBlock}
 Format strictly as one line per idea:
 "Week <n> | Day <d> | <pillar> | <idea sentence> | <hook pattern name>"
 No other text before or after the list.`;

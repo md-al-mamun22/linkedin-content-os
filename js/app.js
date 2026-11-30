@@ -763,7 +763,7 @@ function renderContentPlan() {
       output.textContent = "Generating plan...";
       try {
         if (tpl) {
-          const result = await generateWithAI(buildTemplatePlanPrompt(profile, count), { maxTokens: 6000 });
+          const result = await generateWithAI(buildTemplatePlanPrompt(profile, count, Store.getIdeas().slice(0, 40).map(i => i.text).filter(Boolean)), { maxTokens: 6000 });
           parsedRows = parseTemplatePlanRows(result, profile);
           previewMeta = { unit: "week", count, perUnit, mode: "template" };
           selected = new Set(parsedRows.map((_, i) => i));
