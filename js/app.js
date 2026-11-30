@@ -86,22 +86,26 @@ function renderSetup() {
     onclick: () => { loadDevMamunPreset(); }
   }, "Load Dev Mamun preset (quick-start for Mamun's own brand)"));
 
-  container.appendChild(el("h3", {}, "SMPV positioning"));
-  container.appendChild(el("p", { class: "hint" }, SMPV_FRAMEWORK.note));
+  const smpvSection = el("div", { class: "section" });
+  smpvSection.appendChild(el("h3", {}, "SMPV positioning"));
+  smpvSection.appendChild(el("p", { class: "hint" }, SMPV_FRAMEWORK.note));
   const coreSkill = inputField(SMPV_FRAMEWORK.fields[0].label, profile.coreSkill, SMPV_FRAMEWORK.fields[0].hint);
   const targetMarket = inputField(SMPV_FRAMEWORK.fields[1].label, profile.targetMarket, SMPV_FRAMEWORK.fields[1].hint);
   const problemSolved = inputField(SMPV_FRAMEWORK.fields[2].label, profile.problemSolved, SMPV_FRAMEWORK.fields[2].hint);
   autosaveField("coreSkill", coreSkill.input);
   autosaveField("targetMarket", targetMarket.input);
   autosaveField("problemSolved", problemSolved.input);
-  container.appendChild(coreSkill.wrap);
-  container.appendChild(targetMarket.wrap);
-  container.appendChild(problemSolved.wrap);
+  smpvSection.appendChild(coreSkill.wrap);
+  smpvSection.appendChild(targetMarket.wrap);
+  smpvSection.appendChild(problemSolved.wrap);
+  container.appendChild(smpvSection);
 
+  const detailsSection = el("div", { class: "section" });
+  detailsSection.appendChild(el("h3", {}, "Core details"));
   const niche = inputField("Niche / what you do (short label)", profile.niche, "e.g. WordPress speed optimization for coaches");
   const audience = textareaField("Audience / ICP — who exactly are you writing for? (the buyer)", profile.audience,
     "e.g. Established but overworked coaches who already have clients but lose leads to slow follow-up.");
-  container.appendChild(el("p", { class: "hint" },
+  detailsSection.appendChild(el("p", { class: "hint" },
     `${AUDIENCE_LAYERS.ifp.label}: ${AUDIENCE_LAYERS.ifp.detail}`));
   const offers = textareaField("What you offer (your ladder, free to paid)", profile.offers,
     "e.g. Free audit -> Speed fix ($500) -> Full system ($2500) -> Monthly care ($200/mo)");
@@ -124,26 +128,28 @@ function renderSetup() {
   autosaveField("offers", offers.input);
   autosaveField("voice", voice.input);
 
-  container.appendChild(niche.wrap);
-  container.appendChild(audience.wrap);
-  container.appendChild(offers.wrap);
-  container.appendChild(voice.wrap);
-  container.appendChild(labeledWrap("Body framework (how the AI writes the body of each post)", bodyFrameworkSelect));
+  detailsSection.appendChild(niche.wrap);
+  detailsSection.appendChild(audience.wrap);
+  detailsSection.appendChild(offers.wrap);
+  detailsSection.appendChild(voice.wrap);
+  detailsSection.appendChild(labeledWrap("Body framework (how the AI writes the body of each post)", bodyFrameworkSelect));
+  container.appendChild(detailsSection);
 
-  container.appendChild(el("h3", {}, "Content pillars (3-4)"));
-  container.appendChild(el("p", { class: "hint" }, "Suggestions, click to add: "));
+  const pillarsSection = el("div", { class: "section" });
+  pillarsSection.appendChild(el("h3", {}, "Content pillars (3-4)"));
+  pillarsSection.appendChild(el("p", { class: "hint" }, "Suggestions, click to add: "));
   const suggestWrap = el("div", { class: "chips" },
     DEFAULT_PILLAR_SUGGESTIONS.map(s => el("button", {
       class: "chip",
       onclick: () => { addPillarTag(s); }
     }, s))
   );
-  container.appendChild(suggestWrap);
+  pillarsSection.appendChild(suggestWrap);
 
   const pillarListId = "pillar-list";
   const pillarList = el("div", { id: pillarListId, class: "pillar-list" });
   (profile.pillars || []).forEach((p, i) => pillarList.appendChild(pillarTagEl(p, i)));
-  container.appendChild(pillarList);
+  pillarsSection.appendChild(pillarList);
 
   const customPillarInput = el("input", { type: "text", placeholder: "Add a custom pillar and press Enter",
     onkeydown: (e) => {
@@ -153,9 +159,11 @@ function renderSetup() {
       }
     }
   });
-  container.appendChild(customPillarInput);
+  pillarsSection.appendChild(customPillarInput);
+  container.appendChild(pillarsSection);
 
-  container.appendChild(el("button", {
+  const saveSection = el("div", { class: "section" });
+  saveSection.appendChild(el("button", {
     class: "primary",
     onclick: () => {
       const current = Store.getProfile() || {};
@@ -175,11 +183,14 @@ function renderSetup() {
       toast("Saved.");
     }
   }, "Save setup"));
+  container.appendChild(saveSection);
 
-  container.appendChild(el("h3", {}, "The 6-step methodology this tool follows"));
+  const methodologyBox = el("details", { class: "methodology-box" });
+  methodologyBox.appendChild(el("summary", {}, "The 6-step methodology this tool follows"));
   const steps = el("ol", { class: "methodology" });
   METHODOLOGY_STEPS.forEach(s => steps.appendChild(el("li", {}, [el("strong", {}, s.name + ". "), s.detail])));
-  container.appendChild(steps);
+  methodologyBox.appendChild(steps);
+  container.appendChild(methodologyBox);
 
   return container;
 }
@@ -296,13 +307,14 @@ function renderContentPlan() {
     parsedRows = savedPreview.rows;
   }
 
-  container.appendChild(el("button", {
+  const genPlanBtn = el("button", {
     class: "primary",
     onclick: async () => {
       const maxCount = unit === "day" ? 365 : 52;
       const count = Math.max(1, Math.min(maxCount, parseInt(countInput.value, 10) || 1));
       const perUnit = Math.max(1, Math.min(10, parseInt(perUnitInput.value, 10) || 1));
       if (count * perUnit > 260) { output.textContent = "That's too many at once — try a smaller range (max 260 ideas per generation)."; return; }
+      genPlanBtn.disabled = true;
       output.textContent = "Generating plan...";
       try {
         const result = await generateWithAI(buildPlanPrompt(profile, count, perUnit, unit));
@@ -311,9 +323,12 @@ function renderContentPlan() {
         renderPlanPreview();
       } catch (err) {
         output.textContent = "Error: " + err.message;
+      } finally {
+        genPlanBtn.disabled = false;
       }
     }
-  }, "Generate plan"));
+  }, "Generate plan");
+  container.appendChild(genPlanBtn);
 
   container.appendChild(output);
 
@@ -441,6 +456,7 @@ function renderIdeaCard(idea) {
   const genBtn = el("button", {
     class: "primary",
     onclick: async () => {
+      genBtn.disabled = true;
       resultBox.style.display = "block";
       resultBox.textContent = "Generating...";
       try {
@@ -472,6 +488,8 @@ function renderIdeaCard(idea) {
         resultBox.appendChild(actions);
       } catch (err) {
         resultBox.textContent = "Error: " + err.message;
+      } finally {
+        genBtn.disabled = false;
       }
     }
   }, "⚡ Generate post now");
@@ -538,9 +556,10 @@ function renderDrafts() {
   container.appendChild(el("h3", {}, "Generate with your AI key"));
   const aiOutput = el("div", { class: "ai-output" });
   const status = Store.getSettings().apiKey ? "" : " (set an API key in Settings first)";
-  container.appendChild(el("button", {
+  const genHooksBtn = el("button", {
     class: "primary",
     onclick: async () => {
+      genHooksBtn.disabled = true;
       aiOutput.textContent = "Generating...";
       try {
         const result = await generateWithAI(buildHookPrompt(idea));
@@ -548,19 +567,23 @@ function renderDrafts() {
         aiOutput.dataset.lastHooks = result;
       } catch (err) {
         aiOutput.textContent = "Error: " + err.message;
+      } finally {
+        genHooksBtn.disabled = false;
       }
     }
-  }, "Generate 4 hook options" + status));
+  }, "Generate 4 hook options" + status);
+  container.appendChild(genHooksBtn);
   container.appendChild(aiOutput);
 
   container.appendChild(el("h3", {}, "Full draft"));
   const chosenHookInput = el("textarea", { rows: "2", placeholder: "Paste or write the hook you want to open with" });
   container.appendChild(labeledWrap("Chosen hook", chosenHookInput));
   const draftOutput = el("div", { class: "ai-output" });
-  container.appendChild(el("button", {
+  const genDraftBtn = el("button", {
     class: "primary",
     onclick: async () => {
       if (!chosenHookInput.value.trim()) { draftOutput.textContent = "Pick/write a hook first."; return; }
+      genDraftBtn.disabled = true;
       draftOutput.textContent = "Generating...";
       try {
         const result = await generateWithAI(buildDraftPrompt(idea, chosenHookInput.value.trim()));
@@ -568,9 +591,12 @@ function renderDrafts() {
         draftOutput.dataset.lastDraft = result;
       } catch (err) {
         draftOutput.textContent = "Error: " + err.message;
+      } finally {
+        genDraftBtn.disabled = false;
       }
     }
-  }, "Generate full draft"));
+  }, "Generate full draft");
+  container.appendChild(genDraftBtn);
   container.appendChild(draftOutput);
 
   container.appendChild(el("button", {
