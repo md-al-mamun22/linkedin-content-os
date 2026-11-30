@@ -4,7 +4,7 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const RECYCLE_DAYS = 28; // ~4 weeks — flag posts older than this for recycling
 
 let state = {
-  tab: "setup"
+  tab: "dashboard"
 };
 
 function el(tag, attrs = {}, children = []) {
@@ -45,26 +45,26 @@ function render() {
 // together, then planning/export, then settings.
 function renderNav() {
   const groups = [
-    { items: [["setup", "Setup"]] },
+    { items: [["dashboard", "📊", "Dashboard"], ["setup", "⚙️", "Setup"]] },
     { label: "Content", items: [
-      ["writing", "Writing Post"],
-      ["plan", "Topic & Hook Generator"],
-      ["hookgen", "Hook Generator"],
-      ["ideas", "Idea Bank"],
-      ["drafts", "Post Draft"]
+      ["writing", "✍️", "Writing Post"],
+      ["plan", "🧭", "Topic & Hook Generator"],
+      ["hookgen", "🪝", "Hook Generator"],
+      ["ideas", "💡", "Idea Bank"],
+      ["drafts", "📝", "Post Draft"]
     ] },
-    { items: [["planner", "Batch Planner"], ["export", "Export"]] },
-    { items: [["settings", "Settings"]] }
+    { items: [["planner", "🗓️", "Batch Planner"], ["export", "📤", "Export"]] },
+    { items: [["settings", "🔧", "Settings"]] }
   ];
 
   const tabsWrap = el("div", { class: "tabs" });
   groups.forEach(g => {
     if (g.label) tabsWrap.appendChild(el("div", { class: "nav-section-label" }, g.label));
-    g.items.forEach(([id, label]) => {
+    g.items.forEach(([id, icon, label]) => {
       tabsWrap.appendChild(el("button", {
         class: "tab" + (state.tab === id ? " active" : ""),
         onclick: () => setTab(id)
-      }, label));
+      }, [el("span", { class: "tab-icon" }, icon), el("span", {}, label)]));
     });
   });
 
@@ -78,6 +78,7 @@ function renderNav() {
 
 function renderTab() {
   switch (state.tab) {
+    case "dashboard": return renderDashboard();
     case "setup": return renderSetup();
     case "writing": return renderWriting();
     case "plan": return renderContentPlan();
@@ -89,6 +90,113 @@ function renderTab() {
     case "settings": return renderSettings();
     default: return el("div");
   }
+}
+
+// ---------- Dashboard (landing page: greeting, quick actions, local stats, pipeline) ----------
+function renderDashboard() {
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+
+  const profile = Store.getProfile() || {};
+  const ideas = Store.getIdeas();
+  const drafts = Store.getDrafts();
+  const plan = Store.getPlan();
+  const pillarCount = (profile.pillars || []).length;
+  const scheduledCount = Object.keys(plan || {}).length;
+
+  const container = el("div", {}, [
+    el("div", { class: "page-header" }, [
+      el("h1", {}, `${greeting}!`),
+      el("p", { class: "hint" }, "Here's what's happening with your content.")
+    ])
+  ]);
+
+  // Quick actions — the things you'd actually do next, each one a click away.
+  const actions = [
+    { icon: "✍️", title: "Write a post", sub: "Turn an idea into a post", tab: "writing" },
+    { icon: "🧭", title: "Find a topic", sub: "Topics and hooks that land", tab: "plan" },
+    { icon: "🪝", title: "Generate hooks", sub: "Rewrite an opening line", tab: "hookgen" },
+    { icon: "💡", title: "Log an idea", sub: "Capture it before you lose it", tab: "ideas" }
+  ];
+  const actionGrid = el("div", { class: "action-grid" });
+  actions.forEach(a => {
+    actionGrid.appendChild(el("button", { class: "action-card", onclick: () => setTab(a.tab) }, [
+      el("div", { class: "action-icon" }, a.icon),
+      el("div", {}, [
+        el("div", { class: "action-title" }, a.title),
+        el("div", { class: "action-sub" }, a.sub)
+      ])
+    ]));
+  });
+  container.appendChild(actionGrid);
+
+  if (!profile.niche) {
+    container.appendChild(el("div", { class: "callout" }, [
+      el("div", {}, [
+        el("div", { class: "callout-title" }, "Finish your Setup"),
+        el("div", { class: "hint" }, "Add your niche and content pillars so every generated post actually sounds like you.")
+      ]),
+      el("button", { class: "primary", onclick: () => setTab("setup") }, "Go to Setup")
+    ]));
+  }
+
+  // Local stats — real counts from this browser's data, not fake analytics
+  // we have no way to measure without a LinkedIn connection.
+  const stats = [
+    { icon: "💡", label: "Ideas in bank", value: ideas.length },
+    { icon: "📝", label: "Drafts ready", value: drafts.length },
+    { icon: "🗓️", label: "Posts scheduled", value: scheduledCount },
+    { icon: "🧱", label: "Content pillars", value: pillarCount }
+  ];
+  const statGrid = el("div", { class: "stat-grid" });
+  stats.forEach(s => {
+    statGrid.appendChild(el("div", { class: "stat-card" }, [
+      el("div", { class: "stat-top" }, [el("span", { class: "stat-icon" }, s.icon), el("span", {}, s.label)]),
+      el("div", { class: "stat-value" }, String(s.value))
+    ]));
+  });
+  container.appendChild(statGrid);
+
+  // Content Pipeline — pick up where you left off, mirrors Post Draft's data.
+  const dashGrid = el("div", { class: "dash-grid" });
+  const pipelinePanel = el("div", { class: "panel" }, [
+    el("div", { class: "panel-head-row" }, [
+      el("div", {}, [
+        el("h3", { style: "margin-top:0" }, "Content Pipeline"),
+        el("p", { class: "hint" }, "Pick up where you left off on your drafts.")
+      ]),
+      el("button", { class: "secondary", onclick: () => setTab("drafts") }, "View All")
+    ])
+  ]);
+  const draftDrafts = drafts.filter(d => d.status === "draft").slice(0, 3);
+  if (!draftDrafts.length) {
+    pipelinePanel.appendChild(el("div", { class: "empty-state" }, [
+      el("div", { class: "empty-icon" }, "📝"),
+      el("div", { class: "empty-title" }, "No drafts yet"),
+      el("div", { class: "hint" }, "Posts you generate show up here."),
+      el("button", { class: "primary", onclick: () => setTab("writing") }, "+ Write a post")
+    ]));
+  } else {
+    const list = el("div", { class: "idea-list" });
+    draftDrafts.forEach(d => {
+      list.appendChild(el("div", { class: "idea-card" }, [
+        el("div", { class: "idea-meta" }, `${d.pillar || "No pillar"}${d.hook ? " · " + d.hook : ""}`),
+        el("div", { class: "idea-text" }, truncate(d.body || "", 160))
+      ]));
+    });
+    pipelinePanel.appendChild(list);
+  }
+  dashGrid.appendChild(pipelinePanel);
+
+  const tipPanel = el("div", { class: "panel tip-panel" }, [
+    el("h3", { style: "margin-top:0" }, "Tip"),
+    el("p", { class: "hint" }, "Got an old post that didn't do much? Paste it into the Hook Generator and get 9 alternate openings in different patterns — same facts, a sharper first line."),
+    el("button", { class: "secondary", onclick: () => setTab("hookgen") }, "Try Hook Generator →")
+  ]);
+  dashGrid.appendChild(tipPanel);
+
+  container.appendChild(dashGrid);
+  return container;
 }
 
 // ---------- Writing Post (quick, ad-hoc: topic -> post, no saved idea needed) ----------
@@ -654,7 +762,11 @@ function renderIdeas() {
   container.appendChild(el("h3", {}, "Saved ideas"));
   const ideas = Store.getIdeas();
   if (!ideas.length) {
-    container.appendChild(el("p", { class: "hint" }, "No ideas yet."));
+    container.appendChild(el("div", { class: "empty-state" }, [
+      el("div", { class: "empty-icon" }, "💡"),
+      el("div", { class: "empty-title" }, "No ideas yet"),
+      el("div", { class: "hint" }, "Log one above the moment it happens.")
+    ]));
   } else {
     const list = el("div", { class: "idea-list" });
     ideas.forEach(idea => list.appendChild(renderIdeaCard(idea)));
