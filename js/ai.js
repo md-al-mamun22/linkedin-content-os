@@ -8,6 +8,24 @@ const MODEL_DEFAULTS = {
   openai: "gpt-4o-mini"
 };
 
+// Only included when at least one story field is filled in — keeps the
+// prompt clean for anyone who hasn't set this up yet.
+function buildStoryBlock(profile) {
+  const parts = [
+    ["Where they were 3-5 years ago", profile.storyPast],
+    ["Their turning point / rock bottom", profile.storyTurningPoint],
+    ["What they changed", profile.storyChange],
+    ["Where they are now (the transformation)", profile.storyNow],
+    ["What they wish they'd known earlier (the lesson)", profile.storyLesson]
+  ].filter(([, v]) => v && v.trim());
+  if (!parts.length) return "";
+  return `
+## Personal story (use only when the angle genuinely fits — case studies,
+## origin-story posts, or a personal pillar; never force it into every post)
+${parts.map(([label, v]) => `- ${label}: ${v}`).join("\n")}
+`;
+}
+
 function buildSystemPrompt(profile) {
   const pillars = (profile.pillars || []).map(p => `- ${p}`).join("\n");
   const framework = (BODY_FRAMEWORKS.find(f => f.id === profile.bodyFramework) || BODY_FRAMEWORKS[0]);
@@ -41,7 +59,7 @@ ${ANTI_SLOP_RULES.map(r => `- ${r}`).join("\n")}
 
 ## LinkedIn-native formatting (how the feed actually treats a post)
 ${LINKEDIN_FORMATTING_RULES.map(r => `- ${r}`).join("\n")}
-
+${buildStoryBlock(profile)}
 ## Critical honesty rule
 Never invent a statistic, client result, number of clients, or story that
 wasn't given to you in the idea/input. If a claim needs a real number you
@@ -126,6 +144,31 @@ each using a DIFFERENT pattern from this list:
 ${patterns}
 
 Format your answer as a numbered list: "1. [Pattern name] — hook text".`;
+}
+
+// Builds the instruction for the Hook Generator (rewrite-only): takes an
+// EXISTING post's full text and rewrites ONLY its opening hook (first 1-3
+// lines) in each of the chosen patterns, leaving the rest of the post's
+// facts/content untouched. Different from buildHookPrompt above, which
+// starts from a raw idea with no body yet.
+function buildHookRewritePrompt(postText, patternIds) {
+  const chosen = HOOK_PATTERNS.filter(p => patternIds.includes(p.id));
+  const patterns = chosen.map(p => `- ${p.label}: ${p.description} (e.g. "${p.example}")`).join("\n");
+  return `Here is an existing LinkedIn post (or a rough draft of one):
+"""
+${postText}
+"""
+
+Write ONE alternative opening hook (just the first 1-3 lines, not the whole post)
+for EACH of these patterns, based on the same underlying content/facts above --
+do not invent new facts, numbers, or claims that aren't already in the text:
+${patterns}
+
+Format your answer as one block per pattern, in this exact order:
+[Pattern name]
+<hook text>
+
+(blank line between each pattern's block, no other commentary).`;
 }
 
 // Builds the instruction for bulk idea generation (the "content plan" feature).

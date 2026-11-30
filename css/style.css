@@ -314,6 +314,9 @@ textarea:focus-visible {
 .idea-text { white-space: pre-wrap; margin-bottom: 10px; font-size: 1.1rem; line-height: 1.6; }
 .idea-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
+.hook-style-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; cursor: pointer; }
+.hook-style-row input { cursor: pointer; }
+
 .hook-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 .hook-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; transition: border-color 0.15s ease; }
 .hook-card:hover { border-color: var(--accent-light); }

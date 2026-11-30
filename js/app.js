@@ -49,7 +49,8 @@ function renderNav() {
     { label: "Content", items: [
       ["writing", "Writing Post"],
       ["plan", "Topic & Hook Generator"],
-      ["ideas", "Content Bank"],
+      ["hookgen", "Hook Generator"],
+      ["ideas", "Idea Bank"],
       ["drafts", "Post Draft"]
     ] },
     { items: [["planner", "Batch Planner"], ["export", "Export"]] },
@@ -80,6 +81,7 @@ function renderTab() {
     case "setup": return renderSetup();
     case "writing": return renderWriting();
     case "plan": return renderContentPlan();
+    case "hookgen": return renderHookGenerator();
     case "ideas": return renderIdeas();
     case "drafts": return renderDrafts();
     case "planner": return renderPlanner();
@@ -94,8 +96,8 @@ function renderWriting() {
   const container = el("div", { class: "panel" });
   container.appendChild(el("h2", {}, "Writing Post"));
   container.appendChild(el("p", { class: "hint" },
-    "Generate a ready-to-paste LinkedIn post straight from a topic — you don't need to log it in the Content Bank first. " +
-    "(For an idea you've already saved, use Content Bank's \"Generate post now\" instead.)"));
+    "Generate a ready-to-paste LinkedIn post straight from a topic — you don't need to log it in the Idea Bank first. " +
+    "(For an idea you've already saved, use Idea Bank's \"Generate post now\" instead.)"));
 
   const profile = Store.getProfile() || { pillars: [] };
   const topicInput = el("textarea", { rows: "4", placeholder: "Enter your topic or idea..." });
@@ -126,7 +128,7 @@ function renderWriting() {
         const pseudoIdea = { text: topicInput.value.trim(), pillar: pillarSelect.value, source: "writing_post" };
         const raw = await generateWithAI(buildFullPostPrompt(pseudoIdea));
         const { pattern, post } = splitFullPostResponse(raw);
-        // Save immediately, same convention as Content Bank's quick-generate —
+        // Save immediately, same convention as Idea Bank's quick-generate —
         // a reload or tab switch should never lose a generated post.
         const saved = Store.addDraft({ ideaId: null, pillar: pseudoIdea.pillar, hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
         previewSlot.innerHTML = "";
@@ -154,6 +156,90 @@ function renderWriting() {
   left.appendChild(genBtn);
 
   container.appendChild(el("div", { class: "writing-grid" }, [left, right]));
+  return container;
+}
+
+// ---------- Hook Generator (paste an existing post, get alternate opening hooks) ----------
+function renderHookGenerator() {
+  const container = el("div", { class: "panel" });
+  container.appendChild(el("h2", {}, "Hook Generator"));
+  container.appendChild(el("p", { class: "hint" },
+    "Paste a post you've already written (or a rough draft) and get alternate opening hooks in different " +
+    "patterns — only the first 1-3 lines change, the rest of your content and facts stay as you wrote them."));
+
+  const contentInput = el("textarea", { rows: "8", placeholder: "Paste your LinkedIn post content here..." });
+  const charCount = el("div", { class: "hint" }, "0 characters");
+  contentInput.addEventListener("input", () => {
+    charCount.textContent = `${contentInput.value.length} characters`;
+  });
+
+  const patternChecks = HOOK_PATTERNS.map(p => {
+    const checkbox = el("input", { type: "checkbox", checked: "checked" });
+    const row = el("label", { class: "hook-style-row" }, [checkbox, " ", p.label]);
+    return { id: p.id, checkbox, row };
+  });
+  const stylesSection = el("div", { class: "section" }, [
+    el("h3", {}, "Hook styles"),
+    ...patternChecks.map(p => p.row)
+  ]);
+
+  const resultsSlot = el("div", {});
+
+  const genBtn = el("button", {
+    class: "primary",
+    onclick: async () => {
+      const text = contentInput.value.trim();
+      if (!text) { toast("Paste some post content first."); return; }
+      const chosenIds = patternChecks.filter(p => p.checkbox.checked).map(p => p.id);
+      if (!chosenIds.length) { toast("Pick at least one hook style."); return; }
+      genBtn.disabled = true;
+      resultsSlot.innerHTML = "";
+      resultsSlot.appendChild(el("p", { class: "hint" }, "Generating..."));
+      try {
+        const raw = await generateWithAI(buildHookRewritePrompt(text, chosenIds));
+        renderHookResults(raw);
+      } catch (err) {
+        resultsSlot.innerHTML = "";
+        resultsSlot.appendChild(el("p", { class: "hint" }, "Error: " + err.message));
+      } finally {
+        genBtn.disabled = false;
+      }
+    }
+  }, "⚡ Generate Hooks");
+
+  function renderHookResults(raw) {
+    resultsSlot.innerHTML = "";
+    // Parse "[Pattern name]\nhook text" blocks separated by blank lines.
+    const blocks = raw.split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
+    if (!blocks.length) {
+      resultsSlot.appendChild(el("p", { class: "hint" }, raw));
+      return;
+    }
+    blocks.forEach(block => {
+      const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
+      const label = (lines[0] || "").replace(/^\[|\]$/g, "");
+      const hookText = lines.slice(1).join("\n");
+      if (!hookText) return;
+      const card = el("div", { class: "idea-card" }, [
+        el("div", { class: "idea-meta" }, label),
+        el("p", {}, hookText),
+        el("div", { class: "idea-actions" }, [
+          el("button", { onclick: () => copyToClipboard(hookText) }, "Copy"),
+          el("button", { class: "secondary", onclick: () => {
+            contentInput.value = hookText + "\n\n" + text.replace(/^.*\n?/, "").trim();
+            toast("Swapped into the draft above — edit as needed.");
+          } }, "Use this hook")
+        ])
+      ]);
+      resultsSlot.appendChild(card);
+    });
+  }
+
+  container.appendChild(labeledWrap("Your content", contentInput));
+  container.appendChild(charCount);
+  container.appendChild(stylesSection);
+  container.appendChild(genBtn);
+  container.appendChild(resultsSlot);
   return container;
 }
 
@@ -220,10 +306,36 @@ function renderSetup() {
   detailsSection.appendChild(labeledWrap("Body framework (how the AI writes the body of each post)", bodyFrameworkSelect));
   container.appendChild(detailsSection);
 
+  const storySection = el("div", { class: "section" });
+  storySection.appendChild(el("h3", {}, "Your story (optional)"));
+  storySection.appendChild(el("p", { class: "hint" },
+    "A personal before/after narrative builds credibility and gives the AI a true story to draw on, instead of inventing one. All optional."));
+  const storyPast = textareaField("Where were you 3-5 years ago?", profile.storyPast,
+    "e.g. Freelancing on Fiverr with random small gigs, no clear niche.");
+  const storyTurningPoint = textareaField("What was your 'rock bottom' or turning point?", profile.storyTurningPoint,
+    "e.g. Realized clients kept losing leads because of slow sites and no follow-up, so I specialized in fixing exactly that.");
+  const storyChange = textareaField("What did you do to change or improve?", profile.storyChange,
+    "e.g. Learned FlyingPress speed optimization and GoHighLevel automation, narrowed to coaches and consultants.");
+  const storyNow = textareaField("Where are you now? (the transformation)", profile.storyNow,
+    "e.g. Built 100+ websites, teaching a free Elementor course, running my own agency work.");
+  const storyLesson = textareaField("What do you wish you'd known 5-10 years ago?", profile.storyLesson,
+    "e.g. Pick one narrow niche early instead of trying to serve everyone.");
+  autosaveField("storyPast", storyPast.input);
+  autosaveField("storyTurningPoint", storyTurningPoint.input);
+  autosaveField("storyChange", storyChange.input);
+  autosaveField("storyNow", storyNow.input);
+  autosaveField("storyLesson", storyLesson.input);
+  storySection.appendChild(storyPast.wrap);
+  storySection.appendChild(storyTurningPoint.wrap);
+  storySection.appendChild(storyChange.wrap);
+  storySection.appendChild(storyNow.wrap);
+  storySection.appendChild(storyLesson.wrap);
+  container.appendChild(storySection);
+
   const previewSection = el("div", { class: "section" });
   previewSection.appendChild(el("h3", {}, "LinkedIn preview details"));
   previewSection.appendChild(el("p", { class: "hint" },
-    "Used only to show you a mock-up of how a generated post will look on LinkedIn (Writing Post / Content Bank / Post Draft). Nothing here is ever sent anywhere."));
+    "Used only to show you a mock-up of how a generated post will look on LinkedIn (Writing Post / Idea Bank / Post Draft). Nothing here is ever sent anywhere."));
   const displayName = inputField("Your name (as it appears on LinkedIn)", profile.displayName, "e.g. Md Al Mamun");
   const headline = inputField("Your LinkedIn headline", profile.headline, "e.g. WordPress + GoHighLevel systems for coaches");
   autosaveField("displayName", displayName.input);
@@ -274,6 +386,11 @@ function renderSetup() {
         targetMarket: targetMarket.input.value,
         problemSolved: problemSolved.input.value,
         bodyFramework: bodyFrameworkSelect.value,
+        storyPast: storyPast.input.value,
+        storyTurningPoint: storyTurningPoint.input.value,
+        storyChange: storyChange.input.value,
+        storyNow: storyNow.input.value,
+        storyLesson: storyLesson.input.value,
         pillars: current.pillars || []
       };
       Store.saveProfile(updated);
@@ -353,7 +470,7 @@ function renderContentPlan() {
   container.appendChild(el("p", { class: "hint" },
     "Generate days, weeks, or up to a year of post ideas in one go, rotated across your pillars. " +
     "This generates IDEAS + a suggested hook pattern only — not full posts — so it's fast and cheap. " +
-    "Review the list, then approve to drop them straight into the Content Bank. " +
+    "Review the list, then approve to drop them straight into the Idea Bank. " +
     "Switch to \"Days\" and set it to 1 if you just want a single idea ready right now."));
 
   const profile = Store.getProfile() || {};
@@ -442,13 +559,13 @@ function renderContentPlan() {
           suggestedHook: row.hookPattern
         });
       });
-      toast(`Added ${parsedRows.length} ideas to the Content Bank.`);
+      toast(`Added ${parsedRows.length} ideas to the Idea Bank.`);
       parsedRows = [];
       Store.clearPlanPreview();
       approveBtn.style.display = "none";
-      output.textContent = "Added to Content Bank. Generate another batch any time.";
+      output.textContent = "Added to Idea Bank. Generate another batch any time.";
     }
-  }, "Approve all → add to Content Bank");
+  }, "Approve all → add to Idea Bank");
   container.appendChild(approveBtn);
 
   if (parsedRows.length) {
@@ -491,10 +608,10 @@ function parsePlanRows(text, unit) {
     .filter(Boolean);
 }
 
-// ---------- 2. Content Bank ----------
+// ---------- 2. Idea Bank ----------
 function renderIdeas() {
   const container = el("div", { class: "panel" });
-  container.appendChild(el("h2", {}, "Content Bank"));
+  container.appendChild(el("h2", {}, "Idea Bank"));
   container.appendChild(el("p", { class: "hint" },
     "Log ideas the moment they happen: a question a client asked, a comment someone left, a mistake you fixed, something a competitor posted."));
 
@@ -631,7 +748,7 @@ function renderDrafts() {
   container.appendChild(labeledWrap("Pick an idea", ideaSelect));
 
   if (!idea) {
-    container.appendChild(el("p", { class: "hint" }, "Add an idea in the Content Bank first."));
+    container.appendChild(el("p", { class: "hint" }, "Add an idea in the Idea Bank first."));
     return container;
   }
 
