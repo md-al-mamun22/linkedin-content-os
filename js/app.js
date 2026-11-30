@@ -32,31 +32,45 @@ function setTab(tab) {
 function render() {
   const root = document.getElementById("app");
   root.innerHTML = "";
-  root.appendChild(renderNav());
+  const shell = el("div", { class: "shell" });
+  shell.appendChild(renderNav());
   const main = el("main", { class: "main" });
   main.appendChild(renderTab());
-  root.appendChild(main);
+  shell.appendChild(main);
+  root.appendChild(shell);
 }
 
+// Sidebar nav, grouped the way a "Content" section usually reads in this
+// kind of tool: Setup on its own, the four content-creation screens grouped
+// together, then planning/export, then settings.
 function renderNav() {
-  const tabs = [
-    ["setup", "1. Setup"],
-    ["plan", "2. Content Plan"],
-    ["ideas", "3. Idea Bank"],
-    ["drafts", "4. Hooks & Drafts"],
-    ["planner", "5. Batch Planner"],
-    ["export", "6. Export"],
-    ["settings", "Settings"]
+  const groups = [
+    { items: [["setup", "Setup"]] },
+    { label: "Content", items: [
+      ["writing", "Writing Post"],
+      ["plan", "Topic & Hook Generator"],
+      ["ideas", "Content Bank"],
+      ["drafts", "Post Draft"]
+    ] },
+    { items: [["planner", "Batch Planner"], ["export", "Export"]] },
+    { items: [["settings", "Settings"]] }
   ];
+
+  const tabsWrap = el("div", { class: "tabs" });
+  groups.forEach(g => {
+    if (g.label) tabsWrap.appendChild(el("div", { class: "nav-section-label" }, g.label));
+    g.items.forEach(([id, label]) => {
+      tabsWrap.appendChild(el("button", {
+        class: "tab" + (state.tab === id ? " active" : ""),
+        onclick: () => setTab(id)
+      }, label));
+    });
+  });
+
   return el("nav", { class: "nav" }, [
     el("div", { class: "nav-inner" }, [
       el("div", { class: "brand" }, "📋 Content OS"),
-      el("div", { class: "tabs" }, tabs.map(([id, label]) =>
-        el("button", {
-          class: "tab" + (state.tab === id ? " active" : ""),
-          onclick: () => setTab(id)
-        }, label)
-      ))
+      tabsWrap
     ])
   ]);
 }
@@ -64,6 +78,7 @@ function renderNav() {
 function renderTab() {
   switch (state.tab) {
     case "setup": return renderSetup();
+    case "writing": return renderWriting();
     case "plan": return renderContentPlan();
     case "ideas": return renderIdeas();
     case "drafts": return renderDrafts();
@@ -72,6 +87,74 @@ function renderTab() {
     case "settings": return renderSettings();
     default: return el("div");
   }
+}
+
+// ---------- Writing Post (quick, ad-hoc: topic -> post, no saved idea needed) ----------
+function renderWriting() {
+  const container = el("div", { class: "panel" });
+  container.appendChild(el("h2", {}, "Writing Post"));
+  container.appendChild(el("p", { class: "hint" },
+    "Generate a ready-to-paste LinkedIn post straight from a topic — you don't need to log it in the Content Bank first. " +
+    "(For an idea you've already saved, use Content Bank's \"Generate post now\" instead.)"));
+
+  const profile = Store.getProfile() || { pillars: [] };
+  const topicInput = el("textarea", { rows: "4", placeholder: "Enter your topic or idea..." });
+  const pillarSelect = el("select", {},
+    [el("option", { value: "" }, "— pillar (optional) —")]
+      .concat((profile.pillars || []).map(p => el("option", { value: p }, p)))
+  );
+
+  const previewSlot = el("div", {}, el("p", { class: "hint" }, "Generate a post to see the preview here."));
+
+  const left = el("div", { class: "writing-col" }, [
+    labeledWrap("Topic", topicInput),
+    labeledWrap("Pillar (optional)", pillarSelect)
+  ]);
+  const right = el("div", { class: "writing-col" }, [
+    el("h3", { style: "margin-top:0" }, "Post Preview"),
+    previewSlot
+  ]);
+
+  const genBtn = el("button", {
+    class: "primary",
+    onclick: async () => {
+      if (!topicInput.value.trim()) { toast("Write a topic first."); return; }
+      genBtn.disabled = true;
+      previewSlot.innerHTML = "";
+      previewSlot.appendChild(el("p", { class: "hint" }, "Generating..."));
+      try {
+        const pseudoIdea = { text: topicInput.value.trim(), pillar: pillarSelect.value, source: "writing_post" };
+        const raw = await generateWithAI(buildFullPostPrompt(pseudoIdea));
+        const { pattern, post } = splitFullPostResponse(raw);
+        // Save immediately, same convention as Content Bank's quick-generate —
+        // a reload or tab switch should never lose a generated post.
+        const saved = Store.addDraft({ ideaId: null, pillar: pseudoIdea.pillar, hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
+        previewSlot.innerHTML = "";
+        if (pattern) previewSlot.appendChild(el("div", { class: "idea-meta" }, "Hook pattern used: " + pattern));
+        previewSlot.appendChild(el("div", { class: "idea-meta" }, "✓ Saved to Drafts automatically"));
+        previewSlot.appendChild(renderLinkedInPreview(post));
+        previewSlot.appendChild(el("div", { class: "idea-actions" }, [
+          el("button", { onclick: () => copyToClipboard(post) }, "Copy"),
+          el("button", { class: "secondary", onclick: () => { setTab("export"); render(); } }, "Go to Export →"),
+          el("button", { class: "danger", onclick: () => {
+            Store.deleteDraft(saved.id);
+            previewSlot.innerHTML = "";
+            previewSlot.appendChild(el("p", { class: "hint" }, "Generate a post to see the preview here."));
+            toast("Removed — generate again any time.");
+          } }, "Not this one, remove")
+        ]));
+      } catch (err) {
+        previewSlot.innerHTML = "";
+        previewSlot.appendChild(el("p", { class: "hint" }, "Error: " + err.message));
+      } finally {
+        genBtn.disabled = false;
+      }
+    }
+  }, "⚡ Generate Post");
+  left.appendChild(genBtn);
+
+  container.appendChild(el("div", { class: "writing-grid" }, [left, right]));
+  return container;
 }
 
 // ---------- 1. Setup ----------
@@ -140,7 +223,7 @@ function renderSetup() {
   const previewSection = el("div", { class: "section" });
   previewSection.appendChild(el("h3", {}, "LinkedIn preview details"));
   previewSection.appendChild(el("p", { class: "hint" },
-    "Used only to show you a mock-up of how a generated post will look on LinkedIn (Idea Bank / Drafts). Nothing here is ever sent anywhere."));
+    "Used only to show you a mock-up of how a generated post will look on LinkedIn (Writing Post / Content Bank / Post Draft). Nothing here is ever sent anywhere."));
   const displayName = inputField("Your name (as it appears on LinkedIn)", profile.displayName, "e.g. Md Al Mamun");
   const headline = inputField("Your LinkedIn headline", profile.headline, "e.g. WordPress + GoHighLevel systems for coaches");
   autosaveField("displayName", displayName.input);
@@ -263,14 +346,14 @@ function removePillarTag(index) {
   render();
 }
 
-// ---------- 1b. Content Plan (bulk idea generation, up to a year ahead) ----------
+// ---------- 1b. Topic & Hook Generator (bulk idea generation, up to a year ahead) ----------
 function renderContentPlan() {
   const container = el("div", { class: "panel" });
-  container.appendChild(el("h2", {}, "Content Plan"));
+  container.appendChild(el("h2", {}, "Topic & Hook Generator"));
   container.appendChild(el("p", { class: "hint" },
     "Generate days, weeks, or up to a year of post ideas in one go, rotated across your pillars. " +
     "This generates IDEAS + a suggested hook pattern only — not full posts — so it's fast and cheap. " +
-    "Review the list, then approve to drop them straight into the Idea Bank. " +
+    "Review the list, then approve to drop them straight into the Content Bank. " +
     "Switch to \"Days\" and set it to 1 if you just want a single idea ready right now."));
 
   const profile = Store.getProfile() || {};
@@ -359,13 +442,13 @@ function renderContentPlan() {
           suggestedHook: row.hookPattern
         });
       });
-      toast(`Added ${parsedRows.length} ideas to the Idea Bank.`);
+      toast(`Added ${parsedRows.length} ideas to the Content Bank.`);
       parsedRows = [];
       Store.clearPlanPreview();
       approveBtn.style.display = "none";
-      output.textContent = "Added to Idea Bank. Generate another batch any time.";
+      output.textContent = "Added to Content Bank. Generate another batch any time.";
     }
-  }, "Approve all → add to Idea Bank");
+  }, "Approve all → add to Content Bank");
   container.appendChild(approveBtn);
 
   if (parsedRows.length) {
@@ -408,10 +491,10 @@ function parsePlanRows(text, unit) {
     .filter(Boolean);
 }
 
-// ---------- 2. Idea Bank ----------
+// ---------- 2. Content Bank ----------
 function renderIdeas() {
   const container = el("div", { class: "panel" });
-  container.appendChild(el("h2", {}, "Idea Bank"));
+  container.appendChild(el("h2", {}, "Content Bank"));
   container.appendChild(el("p", { class: "hint" },
     "Log ideas the moment they happen: a question a client asked, a comment someone left, a mistake you fixed, something a competitor posted."));
 
@@ -527,15 +610,15 @@ function sourceLabel(source) {
     comment_question: "Comment/DM question",
     mistake_learned: "Lesson learned",
     competitor: "Competitor angle",
-    plan: "From Content Plan",
+    plan: "From Topic & Hook Generator",
     other: "Note"
   }[source] || "Note";
 }
 
-// ---------- 3. Hooks & Drafts ----------
+// ---------- 3. Post Draft ----------
 function renderDrafts() {
   const container = el("div", { class: "panel" });
-  container.appendChild(el("h2", {}, "Hooks & Drafts"));
+  container.appendChild(el("h2", {}, "Post Draft"));
 
   const ideas = Store.getIdeas();
   const activeId = state.activeIdeaId || (ideas[0] && ideas[0].id);
@@ -548,7 +631,7 @@ function renderDrafts() {
   container.appendChild(labeledWrap("Pick an idea", ideaSelect));
 
   if (!idea) {
-    container.appendChild(el("p", { class: "hint" }, "Add an idea in the Idea Bank first."));
+    container.appendChild(el("p", { class: "hint" }, "Add an idea in the Content Bank first."));
     return container;
   }
 

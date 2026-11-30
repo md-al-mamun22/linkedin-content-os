@@ -76,43 +76,63 @@ body {
   letter-spacing: 0.1px;
 }
 
+/* Desktop: a left sidebar (nav) beside the page content (main), laid out
+   side by side in .shell. On narrow screens this collapses back into a
+   horizontal bar across the top — see the mobile media query below. */
+.shell { display: flex; align-items: flex-start; }
+
 .nav {
+  flex-shrink: 0;
+  width: 248px;
   background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
   position: sticky;
   top: 0;
+  height: 100vh;
+  overflow-y: auto;
   z-index: 10;
 }
 
 .nav-inner {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  max-width: min(1180px, 94vw);
-  margin: 0 auto;
-  padding: 16px 24px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 20px 14px;
 }
 
-.brand { font-family: var(--font-head); font-weight: 700; font-size: 1.3rem; color: var(--accent-light); letter-spacing: 0.2px; }
+.brand { font-family: var(--font-head); font-weight: 700; font-size: 1.3rem; color: var(--accent-light); letter-spacing: 0.2px; padding: 0 6px 14px; }
 
-.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tabs { display: flex; flex-direction: column; gap: 2px; }
+
+.nav-section-label {
+  margin-top: 16px;
+  margin-bottom: 2px;
+  padding: 0 10px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.tabs .nav-section-label:first-child { margin-top: 6px; }
 
 .tab {
   background: transparent;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   color: var(--muted);
-  padding: 9px 16px;
-  border-radius: 999px;
+  padding: 10px 12px;
+  border-radius: 8px;
   cursor: pointer;
   font-size: 0.92rem;
   font-family: inherit;
+  width: 100%;
+  text-align: left;
 }
 .tab.active { background: var(--accent); color: var(--accent-on); border-color: var(--accent); font-weight: 600; }
-.tab:hover:not(.active) { border-color: var(--accent-light); color: var(--text); }
+.tab:hover:not(.active) { background: var(--panel-2); border-color: var(--border); color: var(--text); }
 
-.main { max-width: min(1180px, 94vw); margin: 0 auto; padding: 32px; }
+.main { flex: 1; min-width: 0; padding: 32px clamp(20px, 4vw, 40px); }
 
 .panel {
   background: var(--panel);
@@ -126,6 +146,17 @@ body {
 .panel h3 { font-family: var(--font-head); color: var(--accent-light); margin-top: 32px; font-size: 1.4rem; }
 
 .hint { color: var(--muted); font-size: 1.05rem; line-height: 1.65; }
+
+/* Writing Post: form on the left, live preview on the right — like a
+   split-screen post editor. Stacks to one column on narrow screens. */
+.writing-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  margin-top: 20px;
+  align-items: start;
+}
+.writing-col { min-width: 0; }
 
 /* Visually separates related groups of fields within a panel (e.g. Setup's
    SMPV / core details / pillars blocks) so a long form reads as sections
@@ -142,6 +173,28 @@ body {
   border-top: none;
 }
 .section h3:first-child { margin-top: 0; }
+
+/* Below this width the sidebar collapses into the familiar horizontal
+   bar across the top, scrolling with the page instead of pinning beside
+   it — a fixed-width side column doesn't work on a phone screen. */
+@media (max-width: 860px) {
+  .shell { flex-direction: column; }
+  .nav {
+    width: 100%;
+    height: auto;
+    position: static;
+    overflow-y: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 14px 20px; }
+  .brand { padding: 0; margin-right: 8px; }
+  .tabs { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .nav-section-label { width: 100%; margin: 4px 0 0; padding: 0; }
+  .tabs .nav-section-label:first-child { margin-top: 4px; }
+  .tab { width: auto; border-radius: 999px; padding: 9px 16px; }
+  .writing-grid { grid-template-columns: 1fr; }
+}
 
 @media (max-width: 640px) {
   body { font-size: 16px; }
