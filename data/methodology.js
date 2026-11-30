@@ -203,10 +203,105 @@ const LINKEDIN_FORMATTING_RULES = [
   "The CTA/question at the end should follow naturally from the post's actual content, not feel bolted on as an afterthought."
 ];
 
+// ---- Post types: the GOAL of a post (separate from the pillar, which is the TOPIC) ----
+// A weekly rhythm of goals keeps the feed from being all selling or all
+// teaching: growth posts reach new people, authority posts prove you know
+// the work, sales posts ask for the next step, personal posts build trust.
+// "Meme" is a funny, light Growth format, kept as its own option so the
+// weekly template can say exactly which day it falls on.
+const POST_TYPES = [
+  {
+    id: "growth",
+    label: "Growth",
+    goal: "Reach new people: relatable, easy to comment on and share.",
+    rules: [
+      "Write for the IFP (people who engage and share), not only for buyers.",
+      "Open with a problem, opinion or situation that anyone in this market instantly recognises.",
+      "No pitch, no offer, no link. The only job is reach and conversation.",
+      "End with one question that many people can answer from their own experience."
+    ]
+  },
+  {
+    id: "authority",
+    label: "Authority",
+    goal: "Prove you know the work: teach one thing completely.",
+    rules: [
+      "Teach ONE thing the reader can save and use today: a how-to, template, checklist or framework.",
+      "Give the real steps or wording, not a teaser. A reader should be able to use it without asking you.",
+      "Show experience only through examples that were given in the idea or story fields.",
+      "No hard pitch. At most one soft line at the very end, and only if it fits naturally."
+    ]
+  },
+  {
+    id: "meme",
+    label: "Meme (Growth)",
+    goal: "Reach new people with a light, funny, relatable post.",
+    rules: [
+      "Short: a one-line setup and a punchline, roughly 20-70 words in total.",
+      "The joke must come from a frustration the audience really shares. Kind humour, never mocking a real person.",
+      "No pitch, no link, no hashtags, no lesson list.",
+      "After the post, add one line starting with 'IMAGE IDEA:' describing the simple visual that carries the joke."
+    ]
+  },
+  {
+    id: "sales",
+    label: "Sales",
+    goal: "Move a ready reader to the next step with your offer.",
+    rules: [
+      "Name the offer from the profile plainly: what it is, who it is for, what changes for them.",
+      "Move the reader through the Stranger-to-Buyer path in order: this is for me, the problem is serious, their usual approach will not work, a better way exists, it will work for me, act now.",
+      "Give ONE clear next step (a DM, or a comment keyword). No pressure language and no fake scarcity.",
+      "Use only proof, prices and results that were given to you. If proof is missing, write [ADD REAL PROOF]."
+    ]
+  },
+  {
+    id: "personal",
+    label: "Personal",
+    goal: "Build trust: a real moment from your own life or work.",
+    rules: [
+      "Story first. Tell one real moment simply, then one honest lesson. No advice list.",
+      "Use ONLY the facts given in the idea and in the story fields. Never invent a scene, a quote, a name or a feeling.",
+      "If a real detail is missing, write [ADD YOUR REAL STORY DETAIL] instead of making one up.",
+      "Keep it warm and plain. A soft question at the end is enough, no pitch."
+    ]
+  }
+];
+
+// Day 1 to Day 7 of the weekly cycle. Editable in Setup.
+const DEFAULT_WEEKLY_TEMPLATE = ["growth", "authority", "growth", "authority", "meme", "sales", "personal"];
+const DEFAULT_CYCLE_START = "Tue"; // weekday that is "Day 1" of the cycle
+
+function postTypeById(id) {
+  return POST_TYPES.find(p => p.id === id) || null;
+}
+
+function postTypeLabel(id) {
+  const t = postTypeById(id);
+  return t ? t.label : "";
+}
+
+// Always returns exactly 7 valid post-type ids, falling back to the default
+// rhythm for anything missing or unknown.
+function getWeeklyTemplate(profile) {
+  const saved = profile && Array.isArray(profile.weeklyTemplate) ? profile.weeklyTemplate : [];
+  return DEFAULT_WEEKLY_TEMPLATE.map((fallback, i) => postTypeById(saved[i]) ? saved[i] : fallback);
+}
+
+// Three follow-up comments the author pins under their own post after
+// publishing, each adding something the post did not say.
+const PINNED_COMMENT_RULES = [
+  "Write exactly 3 follow-up comments the author will post under their own post after publishing it.",
+  "Each one must add something NEW that the post did not say (for example a template, a short checklist, a deeper point or an honest limit). Never repeat the post.",
+  "Each is 1-3 short sentences, plain and human, no hashtags.",
+  "Do not invent numbers, names or results. Use only facts that were given to you.",
+  "The third may end with a soft next step only for Authority and Sales posts; for other types end it with a question."
+];
+
 if (typeof module !== "undefined") {
   module.exports = {
     HOOK_PATTERNS, HOOK_RULES, BODY_FRAMEWORKS, METHODOLOGY_STEPS,
     DEFAULT_PILLAR_SUGGESTIONS, SMPV_FRAMEWORK, AUDIENCE_LAYERS, ANTI_SLOP_RULES,
-    LINKEDIN_FORMATTING_RULES
+    LINKEDIN_FORMATTING_RULES, POST_TYPES, DEFAULT_WEEKLY_TEMPLATE, DEFAULT_CYCLE_START,
+    PINNED_COMMENT_RULES, postTypeById, postTypeLabel, getWeeklyTemplate
   };
 }

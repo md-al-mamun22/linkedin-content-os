@@ -68,7 +68,7 @@ don't have, write [ADD REAL NUMBER] instead of making one up.
 Respond ONLY with the requested output, no preamble, no meta-commentary.`;
 }
 
-async function callAnthropic(apiKey, model, systemPrompt, userPrompt) {
+async function callAnthropic(apiKey, model, systemPrompt, userPrompt, maxTokens) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -79,7 +79,7 @@ async function callAnthropic(apiKey, model, systemPrompt, userPrompt) {
     },
     body: JSON.stringify({
       model: model || MODEL_DEFAULTS.anthropic,
-      max_tokens: 1024,
+      max_tokens: maxTokens || 1500,
       system: systemPrompt,
       messages: [{ role: "user", content: userPrompt }]
     })
@@ -95,7 +95,7 @@ async function callAnthropic(apiKey, model, systemPrompt, userPrompt) {
 // baseUrl lets this also work against any OpenAI-compatible gateway
 // (e.g. Token Harbor: https://tokenharbor.ai/v1) — not just OpenAI itself.
 // Leave baseUrl empty to call OpenAI directly.
-async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt) {
+async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt, maxTokens) {
   const root = (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
   const res = await fetch(`${root}/chat/completions`, {
     method: "POST",
@@ -105,6 +105,7 @@ async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt) {
     },
     body: JSON.stringify({
       model: model || MODEL_DEFAULTS.openai,
+      ...(maxTokens ? { max_tokens: maxTokens } : {}),
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
@@ -119,7 +120,8 @@ async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt) {
   return (data.choices?.[0]?.message?.content || "").trim();
 }
 
-async function generateWithAI(userPrompt) {
+// opts.maxTokens lets long outputs (a multi-week plan) ask for more room.
+async function generateWithAI(userPrompt, opts = {}) {
   const settings = Store.getSettings();
   const profile = Store.getProfile() || {};
   if (!settings.apiKey) {
@@ -127,9 +129,22 @@ async function generateWithAI(userPrompt) {
   }
   const systemPrompt = buildSystemPrompt(profile);
   if (settings.provider === "openai") {
-    return callOpenAI(settings.apiKey, settings.model, settings.baseUrl, systemPrompt, userPrompt);
+    return callOpenAI(settings.apiKey, settings.model, settings.baseUrl, systemPrompt, userPrompt, opts.maxTokens);
   }
-  return callAnthropic(settings.apiKey, settings.model, systemPrompt, userPrompt);
+  return callAnthropic(settings.apiKey, settings.model, systemPrompt, userPrompt, opts.maxTokens);
+}
+
+// Text block describing the GOAL of a post (growth / authority / meme / sales /
+// personal). Empty when the idea has no type, so untyped ideas behave exactly
+// as before.
+function buildPostTypeBlock(typeId) {
+  const t = postTypeById(typeId);
+  if (!t) return "";
+  return `
+Post type: ${t.label}. Goal: ${t.goal}
+Rules for this post type:
+${t.rules.map(r => `- ${r}`).join("\n")}
+`;
 }
 
 // Builds the exact instruction sent to the model for hook generation.
@@ -138,7 +153,7 @@ function buildHookPrompt(idea) {
   return `Idea / raw note: "${idea.text}"
 Pillar: ${idea.pillar || "(unspecified)"}
 Source: ${idea.source || "(unspecified)"}
-
+${buildPostTypeBlock(idea.postType)}
 Write 4 different hook options (first 1-3 lines of a LinkedIn post) for this idea,
 each using a DIFFERENT pattern from this list:
 ${patterns}
@@ -207,6 +222,52 @@ Format strictly as one line per idea:
 No other text before or after the list.`;
 }
 
+// Weekly-template plan: every week has 7 posts in a fixed order of post TYPES
+// (e.g. Growth, Authority, Growth, Authority, Meme, Sales, Personal). The type
+// of each slot is decided by the app, not by the model, so the rhythm can never
+// drift. The model only picks the pillar, the idea and the hook pattern.
+function buildTemplatePlanPrompt(profile, weeks) {
+  const template = getWeeklyTemplate(profile);
+  const pillars = (profile.pillars || []);
+  const pillarList = pillars.length ? pillars.map(p => `- ${p}`).join("\n") : "- (no pillars set, invent 3-4 sensible ones from the niche)";
+  const slots = template.map((id, i) => {
+    const t = postTypeById(id);
+    return `- Day ${i + 1}: ${t.label}. ${t.goal}`;
+  }).join("\n");
+  return `Generate a ${weeks}-week content plan with exactly 7 post ideas per week
+(total ${weeks * 7} ideas), for this account:
+
+- Core skill: ${profile.coreSkill || profile.niche || "(not set)"}
+- Target market: ${profile.targetMarket || profile.audience || "(not set)"}
+- Problem solved: ${profile.problemSolved || "(not set)"}
+- What they offer: ${profile.offers || "(not set)"}
+
+Each week follows this fixed order of post types (the type is fixed, do not change it):
+${slots}
+
+Content pillars to rotate through (do not use the same pillar for two ideas in a row):
+${pillarList}
+
+For each idea give exactly:
+- week number and day number
+- pillar (must be one of the pillars above)
+- a one-sentence idea/angle that fits the post type of that day (not a full post)
+- a single suggested hook pattern name (from: Loss, POV, Before/After,
+  Contrast/Bold claim, Number/Result, Confession, Mistake, Secret/overlooked,
+  List promise)
+
+Rules for the ideas:
+- Do not invent client results, names or statistics. Keep ideas generic enough
+  that the user adds their own real examples later.
+- A Personal idea must be a prompt for the user's own real moment (for example
+  "the day I almost quit X"), never a made-up story.
+- A Sales idea must point to the offer above, not to a made-up offer.
+
+Format strictly as one line per idea:
+"Week <n> | Day <d> | <pillar> | <idea sentence> | <hook pattern name>"
+No other text before or after the list.`;
+}
+
 // One-click: idea in, full ready-to-paste post out (hook + body in a single
 // call). This is the fast everyday path. The slower Hooks & Drafts flow
 // (pick a hook yourself, then draft) still exists for when you want control.
@@ -216,26 +277,45 @@ function buildFullPostPrompt(idea) {
 Pillar: ${idea.pillar || "(unspecified)"}
 Source: ${idea.source || "(unspecified)"}
 ${idea.suggestedHook ? `Suggested hook pattern for this idea: ${idea.suggestedHook} (use it unless a different pattern clearly fits better)` : ""}
-
+${buildPostTypeBlock(idea.postType)}
 Write ONE complete, ready-to-paste LinkedIn post for this idea, start to finish:
 1. Pick whichever hook pattern fits this idea best from:
 ${patterns}
 2. Write the hook (first 1-3 lines) using that pattern.
-3. Write the full body that follows, using the body framework and rules you were given.
+3. Write the full body that follows, using the body framework and rules you were given${idea.postType ? " and the post-type rules above" : ""}.
+4. Then write the pinned follow-up comments.
+${PINNED_COMMENT_RULES.map(r => `- ${r}`).join("\n")}
 
-Output format — exactly two parts, nothing else:
+Output format, exactly three parts, nothing else:
 Line 1: "HOOK_PATTERN: <pattern name>"
-Then a blank line, then the complete post (hook + body together, ready to paste as-is).`;
+Then a blank line, then the complete post (hook + body together, ready to paste as-is).
+Then a line "PINNED_COMMENTS:" followed by exactly three lines starting "1. ", "2. " and "3. ".`;
 }
 
-// Strips the "HOOK_PATTERN: X" line a full-post generation starts with,
-// returning { pattern, post }.
+// Splits a full-post generation into { pattern, post, pinned }:
+// - the "HOOK_PATTERN: X" line it starts with,
+// - the post itself,
+// - the pinned follow-up comments (empty array if the model left them out).
 function splitFullPostResponse(raw) {
-  const match = raw.match(/^HOOK_PATTERN:\s*(.+?)\s*\n+([\s\S]*)$/i);
-  if (match) {
-    return { pattern: match[1].trim(), post: match[2].trim() };
+  let text = raw.trim();
+  let pattern = "";
+  const head = text.match(/^HOOK_PATTERN:\s*(.+?)\s*\n+([\s\S]*)$/i);
+  if (head) {
+    pattern = head[1].trim();
+    text = head[2].trim();
   }
-  return { pattern: "", post: raw.trim() };
+  let pinned = [];
+  const cut = text.search(/\n\s*PINNED_COMMENTS:\s*\n/i);
+  if (cut !== -1) {
+    const tail = text.slice(cut).replace(/^\s*PINNED_COMMENTS:\s*/i, "");
+    text = text.slice(0, cut).trim();
+    pinned = tail
+      .split(/\n(?=\s*[1-3][.)]\s)/)
+      .map(c => c.replace(/^\s*[1-3][.)]\s*/, "").trim())
+      .filter(Boolean)
+      .slice(0, 3);
+  }
+  return { pattern, post: text, pinned };
 }
 
 // Builds the exact instruction sent to the model for full draft generation.
@@ -243,7 +323,7 @@ function buildDraftPrompt(idea, chosenHook) {
   return `Idea / raw note: "${idea.text}"
 Pillar: ${idea.pillar || "(unspecified)"}
 Chosen hook to open the post with: "${chosenHook}"
-
+${buildPostTypeBlock(idea.postType)}
 Write the full LinkedIn post body that follows this hook. Follow the body
 rules exactly (one idea, short paragraphs, a real example if one is implied
 by the idea, a practical takeaway, and a closing "P.S." question).

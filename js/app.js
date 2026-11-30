@@ -3,6 +3,38 @@
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const RECYCLE_DAYS = 28; // ~4 weeks — flag posts older than this for recycling
 
+// ---- Weekly post-type rhythm (Growth / Authority / Meme / Sales / Personal) ----
+// The cycle is 7 days long and "Day 1" falls on the weekday chosen in Setup.
+function getCycleStartIndex(profile) {
+  const idx = WEEKDAYS.indexOf((profile && profile.cycleStartDay) || DEFAULT_CYCLE_START);
+  return idx < 0 ? WEEKDAYS.indexOf(DEFAULT_CYCLE_START) : idx;
+}
+
+// weekdayIndex: 0 = Mon ... 6 = Sun. Returns { day: 1-7, type: post type id }.
+function cycleSlotForWeekday(profile, weekdayIndex) {
+  const pos = (weekdayIndex - getCycleStartIndex(profile) + 7) % 7;
+  return { day: pos + 1, type: getWeeklyTemplate(profile)[pos] };
+}
+
+function todayCycleSlot(profile) {
+  const weekdayIndex = (new Date().getDay() + 6) % 7; // JS: 0 = Sun -> our 0 = Mon
+  return cycleSlotForWeekday(profile, weekdayIndex);
+}
+
+// The three pinned follow-up comments, each with its own Copy button.
+function renderPinnedComments(pinned) {
+  const box = el("div", { class: "pinned-box" }, [
+    el("div", { class: "idea-meta" }, "📌 Pinned follow-up comments (post these yourself after publishing)")
+  ]);
+  pinned.forEach((c, i) => {
+    box.appendChild(el("div", { class: "pinned-item" }, [
+      el("div", { class: "pinned-text" }, c),
+      el("button", { class: "secondary", onclick: () => copyToClipboard(c) }, "Copy " + (i + 1))
+    ]));
+  });
+  return box;
+}
+
 let state = {
   tab: "dashboard"
 };
@@ -130,6 +162,17 @@ function renderDashboard() {
   });
   container.appendChild(actionGrid);
 
+  // Today's slot in the weekly rhythm, so "what do I post today?" has an answer.
+  const todaySlot = todayCycleSlot(profile);
+  const todayType = postTypeById(todaySlot.type);
+  container.appendChild(el("div", { class: "callout" }, [
+    el("div", {}, [
+      el("div", { class: "callout-title" }, `Today is Day ${todaySlot.day} of 7: ${todayType.label} post`),
+      el("div", { class: "hint" }, todayType.goal)
+    ]),
+    el("button", { class: "primary", onclick: () => { state.writingType = todaySlot.type; setTab("writing"); } }, "Write today's post")
+  ]));
+
   if (!profile.niche) {
     container.appendChild(el("div", { class: "callout" }, [
       el("div", {}, [
@@ -214,11 +257,18 @@ function renderWriting() {
       .concat((profile.pillars || []).map(p => el("option", { value: p }, p)))
   );
 
+  const typeSelect = el("select", {},
+    [el("option", { value: "" }, "— post type (optional) —")]
+      .concat(POST_TYPES.map(t => el("option", { value: t.id }, t.label)))
+  );
+  typeSelect.value = state.writingType || "";
+
   const previewSlot = el("div", {}, el("p", { class: "hint" }, "Generate a post to see the preview here."));
 
   const left = el("div", { class: "writing-col" }, [
     labeledWrap("Topic", topicInput),
-    labeledWrap("Pillar (optional)", pillarSelect)
+    labeledWrap("Pillar (optional)", pillarSelect),
+    labeledWrap("Post type (the goal of this post)", typeSelect)
   ]);
   const right = el("div", { class: "writing-col" }, [
     el("h3", { style: "margin-top:0" }, "Post Preview"),
@@ -233,16 +283,18 @@ function renderWriting() {
       previewSlot.innerHTML = "";
       previewSlot.appendChild(el("p", { class: "hint" }, "Generating..."));
       try {
-        const pseudoIdea = { text: topicInput.value.trim(), pillar: pillarSelect.value, source: "writing_post" };
+        const pseudoIdea = { text: topicInput.value.trim(), pillar: pillarSelect.value, source: "writing_post", postType: typeSelect.value };
+        state.writingType = typeSelect.value;
         const raw = await generateWithAI(buildFullPostPrompt(pseudoIdea));
-        const { pattern, post } = splitFullPostResponse(raw);
+        const { pattern, post, pinned } = splitFullPostResponse(raw);
         // Save immediately, same convention as Idea Bank's quick-generate —
         // a reload or tab switch should never lose a generated post.
-        const saved = Store.addDraft({ ideaId: null, pillar: pseudoIdea.pillar, hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
+        const saved = Store.addDraft({ ideaId: null, pillar: pseudoIdea.pillar, postType: pseudoIdea.postType, pinnedComments: pinned, hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
         previewSlot.innerHTML = "";
         if (pattern) previewSlot.appendChild(el("div", { class: "idea-meta" }, "Hook pattern used: " + pattern));
         previewSlot.appendChild(el("div", { class: "idea-meta" }, "✓ Saved to Drafts automatically"));
         previewSlot.appendChild(renderLinkedInPreview(post));
+        if (pinned.length) previewSlot.appendChild(renderPinnedComments(pinned));
         previewSlot.appendChild(el("div", { class: "idea-actions" }, [
           el("button", { onclick: () => copyToClipboard(post) }, "Copy"),
           el("button", { class: "secondary", onclick: () => { setTab("export"); render(); } }, "Go to Export →"),
@@ -452,6 +504,36 @@ function renderSetup() {
   previewSection.appendChild(headline.wrap);
   container.appendChild(previewSection);
 
+  const rhythmSection = el("div", { class: "section" });
+  rhythmSection.appendChild(el("h3", {}, "Weekly post rhythm"));
+  rhythmSection.appendChild(el("p", { class: "hint" },
+    "The goal of each day's post, repeated every week. Growth reaches new people, Authority teaches one thing completely, " +
+    "Meme is a light Growth post, Sales asks for the next step, Personal builds trust. Pillars are the topics; this is the goal. " +
+    "Day 1 falls on the weekday you pick."));
+  const rhythmGrid = el("div", { class: "form-row" });
+  getWeeklyTemplate(profile).forEach((typeId, i) => {
+    const sel = el("select", {
+      onchange: (e) => {
+        const p = Store.getProfile() || {};
+        const t = getWeeklyTemplate(p);
+        t[i] = e.target.value;
+        p.weeklyTemplate = t;
+        Store.saveProfile(p);
+      }
+    }, POST_TYPES.map(t => el("option", { value: t.id, selected: t.id === typeId ? "selected" : null }, t.label)));
+    rhythmGrid.appendChild(labeledWrap("Day " + (i + 1), sel));
+  });
+  rhythmSection.appendChild(rhythmGrid);
+  const cycleSelect = el("select", {
+    onchange: (e) => {
+      const p = Store.getProfile() || {};
+      p.cycleStartDay = e.target.value;
+      Store.saveProfile(p);
+    }
+  }, WEEKDAYS.map(d => el("option", { value: d, selected: d === WEEKDAYS[getCycleStartIndex(profile)] ? "selected" : null }, d)));
+  rhythmSection.appendChild(labeledWrap("Day 1 of the cycle is a", cycleSelect));
+  container.appendChild(rhythmSection);
+
   const pillarsSection = el("div", { class: "section" });
   pillarsSection.appendChild(el("h3", {}, "Content pillars (3-4)"));
   pillarsSection.appendChild(el("p", { class: "hint" }, "Suggestions, click to add: "));
@@ -607,11 +689,48 @@ function renderContentPlan() {
   const countLabel = el("span", {}, "Weeks to plan (up to 52)");
   const perUnitLabel = el("span", {}, "Ideas per week");
 
+  // Two ways to plan: follow the weekly post-type rhythm from Setup (default),
+  // or the older "free" mode that only rotates pillars.
+  let mode = "template"; // "template" | "free"
+  const modeSelect = el("select", {
+    onchange: (e) => { mode = e.target.value; applyMode(); }
+  }, [
+    el("option", { value: "template" }, "My weekly rhythm (7 post types per week)"),
+    el("option", { value: "free" }, "Free (just rotate my pillars)")
+  ]);
+  const unitWrap = labeledWrap("Plan by", unitSelect);
+  const perUnitWrap = el("div", { class: "field" }, [perUnitLabel, perUnitInput]);
+  const templateNote = el("p", { class: "hint" },
+    "Types per day: " + getWeeklyTemplate(profile).map((id, i) => `Day ${i + 1} ${postTypeLabel(id)}`).join(" · ") +
+    ". Change this in Setup. The post type of each day is fixed by the app, the AI only writes the idea.");
+
   container.appendChild(el("div", { class: "form-row" }, [
-    labeledWrap("Plan by", unitSelect),
+    labeledWrap("Plan mode", modeSelect),
+    unitWrap,
     el("div", { class: "field" }, [countLabel, countInput]),
-    el("div", { class: "field" }, [perUnitLabel, perUnitInput])
+    perUnitWrap
   ]));
+  container.appendChild(templateNote);
+
+  function applyMode() {
+    const tpl = mode === "template";
+    unitWrap.style.display = tpl ? "none" : "";
+    perUnitWrap.style.display = tpl ? "none" : "";
+    templateNote.style.display = tpl ? "" : "none";
+    if (tpl) {
+      unit = "week";
+      unitSelect.value = "week";
+      countLabel.textContent = "Weeks to plan (1 to 8, 7 posts each)";
+      countInput.placeholder = "weeks (e.g. 4)";
+      countInput.value = "4";
+    } else {
+      countLabel.textContent = unit === "day" ? "Days to plan (up to 365)" : "Weeks to plan (up to 52)";
+      countInput.value = unit === "day" ? "1" : "12";
+      perUnitLabel.textContent = unit === "day" ? "Ideas per day" : "Ideas per week";
+      perUnitInput.value = unit === "day" ? "1" : "5";
+    }
+  }
+  applyMode();
 
   const output = el("div", { class: "ai-output" }, "Nothing generated yet.");
   let parsedRows = [];
@@ -620,6 +739,9 @@ function renderContentPlan() {
   // (or closing the tab before clicking Approve) never silently loses it.
   const savedPreview = Store.getPlanPreview();
   if (savedPreview && savedPreview.rows && savedPreview.rows.length) {
+    mode = savedPreview.mode === "template" ? "template" : "free";
+    modeSelect.value = mode;
+    applyMode();
     unit = savedPreview.unit || "week";
     unitSelect.value = unit;
     countInput.value = String(savedPreview.count || (unit === "day" ? 1 : 12));
@@ -632,16 +754,23 @@ function renderContentPlan() {
   const genPlanBtn = el("button", {
     class: "primary",
     onclick: async () => {
-      const maxCount = unit === "day" ? 365 : 52;
+      const tpl = mode === "template";
+      const maxCount = tpl ? 8 : (unit === "day" ? 365 : 52);
       const count = Math.max(1, Math.min(maxCount, parseInt(countInput.value, 10) || 1));
-      const perUnit = Math.max(1, Math.min(10, parseInt(perUnitInput.value, 10) || 1));
+      const perUnit = tpl ? 7 : Math.max(1, Math.min(10, parseInt(perUnitInput.value, 10) || 1));
       if (count * perUnit > 260) { output.textContent = "That's too many at once — try a smaller range (max 260 ideas per generation)."; return; }
       genPlanBtn.disabled = true;
       output.textContent = "Generating plan...";
       try {
-        const result = await generateWithAI(buildPlanPrompt(profile, count, perUnit, unit));
-        parsedRows = parsePlanRows(result, unit);
-        Store.savePlanPreview({ rows: parsedRows, unit, count, perUnit });
+        if (tpl) {
+          const result = await generateWithAI(buildTemplatePlanPrompt(profile, count), { maxTokens: 6000 });
+          parsedRows = parseTemplatePlanRows(result, profile);
+          Store.savePlanPreview({ rows: parsedRows, unit: "week", count, perUnit, mode: "template" });
+        } else {
+          const result = await generateWithAI(buildPlanPrompt(profile, count, perUnit, unit), { maxTokens: 8000 });
+          parsedRows = parsePlanRows(result, unit);
+          Store.savePlanPreview({ rows: parsedRows, unit, count, perUnit, mode: "free" });
+        }
         renderPlanPreview();
       } catch (err) {
         output.textContent = "Error: " + err.message;
@@ -664,6 +793,7 @@ function renderContentPlan() {
           source: "plan",
           pillar: row.pillar,
           week: row.periodLabel,
+          postType: row.postType || "",
           suggestedHook: row.hookPattern
         });
       });
@@ -690,7 +820,7 @@ function renderContentPlan() {
     const list = el("div");
     parsedRows.forEach(row => {
       list.appendChild(el("div", { class: "idea-meta" },
-        `${row.periodLabel} · ${row.pillar} · hook: ${row.hookPattern}`));
+        `${row.periodLabel}${row.postType ? " · " + postTypeLabel(row.postType) : ""} · ${row.pillar} · hook: ${row.hookPattern}`));
       list.appendChild(el("div", { class: "idea-text" }, row.idea));
     });
     output.appendChild(list);
@@ -712,6 +842,31 @@ function parsePlanRows(text, unit) {
       const parts = line.split("|").map(p => p.trim());
       if (parts.length < 4) return null;
       return { periodLabel: parts[0], pillar: parts[1], idea: parts[2], hookPattern: parts[3] };
+    })
+    .filter(Boolean);
+}
+
+// Parses lines like: "Week 2 | Day 5 | Pillar name | Idea sentence | Hook pattern".
+// The post type is NOT read from the model's output: it comes from the weekly
+// template by day number, so the rhythm can never drift.
+function parseTemplatePlanRows(text, profile) {
+  const template = getWeeklyTemplate(profile);
+  return text.split("\n")
+    .map(line => line.trim())
+    .map(line => {
+      const m = line.match(/^week\s*(\d+)\s*\|\s*day\s*(\d+)\s*\|(.*)$/i);
+      if (!m) return null;
+      const day = parseInt(m[2], 10);
+      if (day < 1 || day > 7) return null;
+      const parts = m[3].split("|").map(p => p.trim());
+      if (parts.length < 3) return null;
+      return {
+        periodLabel: `Week ${m[1]} · Day ${day}`,
+        postType: template[day - 1],
+        pillar: parts[0],
+        idea: parts[1],
+        hookPattern: parts[2]
+      };
     })
     .filter(Boolean);
 }
@@ -738,11 +893,17 @@ function renderIdeas() {
       .concat((profile.pillars || []).map(p => el("option", { value: p }, p)))
   );
 
+  const typeSelect = el("select", {},
+    [el("option", { value: "" }, "— post type (optional) —")]
+      .concat(POST_TYPES.map(t => el("option", { value: t.id }, t.label)))
+  );
+
   const ideaText = el("textarea", { rows: "3", placeholder: "What's the idea, in a sentence or two?" });
 
   container.appendChild(el("div", { class: "form-row" }, [
     labeledWrap("Source", sourceSelect),
-    labeledWrap("Pillar", pillarSelect)
+    labeledWrap("Pillar", pillarSelect),
+    labeledWrap("Post type", typeSelect)
   ]));
   container.appendChild(labeledWrap("Idea", ideaText));
 
@@ -753,7 +914,8 @@ function renderIdeas() {
       Store.addIdea({
         text: ideaText.value.trim(),
         source: sourceSelect.value,
-        pillar: pillarSelect.value
+        pillar: pillarSelect.value,
+        postType: typeSelect.value
       });
       render();
     }
@@ -787,15 +949,16 @@ function renderIdeaCard(idea) {
       resultBox.textContent = "Generating...";
       try {
         const raw = await generateWithAI(buildFullPostPrompt(idea));
-        const { pattern, post } = splitFullPostResponse(raw);
+        const { pattern, post, pinned } = splitFullPostResponse(raw);
         // Save immediately — don't wait for a manual click — so a reload,
         // a tab switch, or closing the browser never loses a generated post.
-        const saved = Store.addDraft({ ideaId: idea.id, pillar: idea.pillar || "", hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
+        const saved = Store.addDraft({ ideaId: idea.id, pillar: idea.pillar || "", postType: idea.postType || "", pinnedComments: pinned, hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
         resultBox.innerHTML = "";
         if (pattern) resultBox.appendChild(el("div", { class: "idea-meta" }, "Hook pattern used: " + pattern));
         resultBox.appendChild(el("div", { class: "idea-meta" }, "✓ Saved to Drafts automatically"));
         resultBox.appendChild(el("pre", { class: "draft-text" }, post));
         resultBox.appendChild(renderLinkedInPreview(post));
+        if (pinned.length) resultBox.appendChild(renderPinnedComments(pinned));
         let imageWidget = null;
         const actions = el("div", {}, [
           el("button", { onclick: () => copyToClipboard(post) }, "Copy"),
@@ -822,7 +985,7 @@ function renderIdeaCard(idea) {
   }, "⚡ Generate post now");
 
   return el("div", { class: "idea-card" }, [
-    el("div", { class: "idea-meta" }, `${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}${idea.week ? " · " + idea.week : ""}${idea.suggestedHook ? " · suggested hook: " + idea.suggestedHook : ""}`),
+    el("div", { class: "idea-meta" }, `${idea.postType ? postTypeLabel(idea.postType) + " · " : ""}${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}${idea.week ? " · " + idea.week : ""}${idea.suggestedHook ? " · suggested hook: " + idea.suggestedHook : ""}`),
     el("div", { class: "idea-text" }, idea.text),
     el("div", { class: "idea-actions" }, [
       genBtn,
@@ -865,7 +1028,7 @@ function renderDrafts() {
   }
 
   container.appendChild(el("div", { class: "idea-card" }, [
-    el("div", { class: "idea-meta" }, `${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}`),
+    el("div", { class: "idea-meta" }, `${idea.postType ? postTypeLabel(idea.postType) + " · " : ""}${sourceLabel(idea.source)}${idea.pillar ? " · " + idea.pillar : ""}`),
     el("div", { class: "idea-text" }, idea.text)
   ]));
 
@@ -937,6 +1100,7 @@ function renderDrafts() {
       Store.addDraft({
         ideaId: idea.id,
         pillar: idea.pillar || "",
+        postType: idea.postType || "",
         hook: chosenHookInput.value.trim(),
         body: draftOutput.textContent,
         status: "draft"
@@ -1007,17 +1171,22 @@ function renderPlanner() {
   const container = el("div", { class: "panel" });
   container.appendChild(el("h2", {}, "Batch Planner"));
   container.appendChild(el("p", { class: "hint" },
-    "Assign saved drafts to days. The tool warns (doesn't block) if two consecutive scheduled days share the same pillar, and flags old posts for recycling."));
+    "Assign saved drafts to days. Each weekday shows the post type planned for it (from your weekly rhythm in Setup). " +
+    "The tool warns (doesn't block) if a draft's type doesn't match its day, or if two consecutive scheduled days share the same pillar, and flags old posts for recycling."));
 
+  const profile = Store.getProfile() || {};
   const drafts = Store.getDrafts();
   const plan = Store.getPlan();
 
   const grid = el("div", { class: "planner-grid" });
   let lastPillar = null;
-  WEEKDAYS.forEach(day => {
+  WEEKDAYS.forEach((day, dayIndex) => {
+    const slot = cycleSlotForWeekday(profile, dayIndex);
     const assignedId = plan[day];
     const assigned = drafts.find(d => d.id === assignedId);
-    const warn = assigned && lastPillar && assigned.pillar && assigned.pillar === lastPillar;
+    const pillarWarn = assigned && lastPillar && assigned.pillar && assigned.pillar === lastPillar;
+    const typeWarn = assigned && assigned.postType && assigned.postType !== slot.type;
+    const warn = pillarWarn || typeWarn;
     if (assigned) lastPillar = assigned.pillar;
 
     const select = el("select", {
@@ -1030,13 +1199,15 @@ function renderPlanner() {
       drafts.map(d => el("option", {
         value: d.id,
         selected: d.id === assignedId ? "selected" : null
-      }, `${d.pillar ? "[" + d.pillar + "] " : ""}${truncate(d.hook || d.body || "", 40)}`))
+      }, `${d.postType ? "{" + postTypeLabel(d.postType) + "} " : ""}${d.pillar ? "[" + d.pillar + "] " : ""}${truncate(d.hook || d.body || "", 40)}`))
     ));
 
     grid.appendChild(el("div", { class: "planner-day" + (warn ? " warn" : "") }, [
       el("div", { class: "planner-day-label" }, day),
+      el("div", { class: "planner-day-type" }, `Day ${slot.day} · ${postTypeLabel(slot.type)}`),
       select,
-      warn ? el("div", { class: "warn-text" }, "⚠ same pillar as previous day") : null
+      pillarWarn ? el("div", { class: "warn-text" }, "⚠ same pillar as previous day") : null,
+      typeWarn ? el("div", { class: "warn-text" }, `⚠ this day is planned as ${postTypeLabel(slot.type)}, this draft is ${postTypeLabel(assigned.postType)}`) : null
     ]));
   });
   container.appendChild(grid);
@@ -1069,8 +1240,9 @@ function renderExport() {
     drafts.forEach(d => {
       const text = (d.hook ? d.hook + "\n\n" : "") + (d.body || "");
       const cardBox = el("div", { class: "idea-card" }, [
-        el("div", { class: "idea-meta" }, d.pillar || "(no pillar)"),
+        el("div", { class: "idea-meta" }, `${d.postType ? postTypeLabel(d.postType) + " · " : ""}${d.pillar || "(no pillar)"}`),
         el("pre", { class: "draft-text" }, text),
+        (d.pinnedComments && d.pinnedComments.length) ? renderPinnedComments(d.pinnedComments) : null,
         el("button", { onclick: () => copyToClipboard(text) }, "Copy"),
         el("button", { class: "secondary", onclick: (e) => {
           const existing = cardBox.querySelector(".image-card-widget");
@@ -1101,14 +1273,18 @@ function toMarkdown(data) {
   }
   md += `## Drafts\n\n`;
   (data.drafts || []).forEach((d, i) => {
-    md += `### ${i + 1}. ${d.pillar || "(no pillar)"}\n\n${d.hook ? d.hook + "\n\n" : ""}${d.body || ""}\n\n---\n\n`;
+    const typeText = d.postType ? postTypeLabel(d.postType) + " · " : "";
+    const pinnedText = (d.pinnedComments && d.pinnedComments.length)
+      ? "Pinned comments:\n" + d.pinnedComments.map((c, n) => `${n + 1}. ${c}`).join("\n") + "\n\n"
+      : "";
+    md += `### ${i + 1}. ${typeText}${d.pillar || "(no pillar)"}\n\n${d.hook ? d.hook + "\n\n" : ""}${d.body || ""}\n\n${pinnedText}---\n\n`;
   });
   return md;
 }
 
 function toCSV(drafts) {
-  const rows = [["pillar", "hook", "body", "status", "createdAt"]];
-  drafts.forEach(d => rows.push([d.pillar || "", d.hook || "", (d.body || "").replace(/\n/g, " "), d.status || "", d.createdAt || ""]));
+  const rows = [["postType", "pillar", "hook", "body", "pinnedComments", "status", "createdAt"]];
+  drafts.forEach(d => rows.push([postTypeLabel(d.postType), d.pillar || "", d.hook || "", (d.body || "").replace(/\n/g, " "), (d.pinnedComments || []).join(" || ").replace(/\n/g, " "), d.status || "", d.createdAt || ""]));
   return rows.map(r => r.map(csvEscape).join(",")).join("\n");
 }
 function csvEscape(v) { return `"${String(v).replace(/"/g, '""')}"`; }

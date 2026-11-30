@@ -525,3 +525,10 @@ textarea:focus-visible {
   font-weight: 600;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
+
+/* ---- Weekly post types and pinned comments ---- */
+.planner-day-type { color: var(--accent-light); font-size: 0.75rem; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.04em; }
+.pinned-box { margin-top: 14px; padding: 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); }
+.pinned-item { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); }
+.pinned-item:first-of-type { border-top: 0; }
+.pinned-text { flex: 1; font-size: 0.9rem; line-height: 1.5; white-space: pre-wrap; }
