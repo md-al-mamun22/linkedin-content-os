@@ -49,13 +49,15 @@ function renderNav() {
     ["settings", "Settings"]
   ];
   return el("nav", { class: "nav" }, [
-    el("div", { class: "brand" }, "📋 Content OS"),
-    el("div", { class: "tabs" }, tabs.map(([id, label]) =>
-      el("button", {
-        class: "tab" + (state.tab === id ? " active" : ""),
-        onclick: () => setTab(id)
-      }, label)
-    ))
+    el("div", { class: "nav-inner" }, [
+      el("div", { class: "brand" }, "📋 Content OS"),
+      el("div", { class: "tabs" }, tabs.map(([id, label]) =>
+        el("button", {
+          class: "tab" + (state.tab === id ? " active" : ""),
+          onclick: () => setTab(id)
+        }, label)
+      ))
+    ])
   ]);
 }
 
