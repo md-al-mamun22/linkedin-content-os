@@ -50,6 +50,15 @@ function writeAllLocal(data) {
   });
 }
 
+// Re-render the app in place instead of a full page reload. render() (in
+// app.js) always reads fresh from Store/localStorage, so this is enough to
+// reflect pulled-down cloud data — and unlike location.reload(), it can
+// never re-trigger onAuthStateChanged and loop.
+function refreshUI() {
+  if (typeof render === "function") render();
+  else location.reload();
+}
+
 function userDocRef(uid) {
   return fbDb.collection("users").doc(uid);
 }
@@ -101,8 +110,12 @@ function startListening() {
     if (suppressNextSnapshot) { suppressNextSnapshot = false; return; }
     if (!doc.exists) return;
     writeAllLocal(doc.data());
-    // Data changed from another device/tab — reload so this tab reflects it.
-    location.reload();
+    // Data changed from another device/tab — re-render so this tab reflects
+    // it. A full page reload isn't needed (render() always reads fresh from
+    // Store) and was causing a reload loop: a reload re-fires
+    // onAuthStateChanged on every load, which re-pulls the same cloud data
+    // and reloaded again, forever.
+    refreshUI();
   }, e => {
     console.warn("Cloud sync listener error:", e);
     setSyncStatus("error");
@@ -121,7 +134,7 @@ function handleSignedIn(user) {
       writeAllLocal(doc.data());
       startListening();
       setSyncStatus("synced");
-      location.reload();
+      refreshUI();
     } else {
       // First time this account has signed in — seed the cloud with
       // whatever is already on this device.
