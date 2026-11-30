@@ -136,3 +136,8 @@ pillar suggestions for specific niches, and accessibility improvements.
 
 MIT — see [LICENSE](LICENSE). Use it, fork it, sell services built on top of
 it, whatever helps you ship more consistent content.
+
+## Stop button and selective approval
+
+- While any AI call is running a **Stop** button appears at the top right. Clicking it cancels the request at once, so a wrong click (for example 4 weeks instead of 1) is not left running. A stopped generation saves nothing.
+- In the Topic & Hook Generator, every idea in a plan has a checkbox. Use **Select all / Select none**, tick what you want, then **Approve selected**. Unticked ideas stay in the batch for later, and **Discard this batch** throws the rest away.

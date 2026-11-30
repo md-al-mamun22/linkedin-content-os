@@ -68,9 +68,10 @@ don't have, write [ADD REAL NUMBER] instead of making one up.
 Respond ONLY with the requested output, no preamble, no meta-commentary.`;
 }
 
-async function callAnthropic(apiKey, model, systemPrompt, userPrompt, maxTokens) {
+async function callAnthropic(apiKey, model, systemPrompt, userPrompt, maxTokens, signal) {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
+    signal,
     headers: {
       "content-type": "application/json",
       "x-api-key": apiKey,
@@ -95,10 +96,11 @@ async function callAnthropic(apiKey, model, systemPrompt, userPrompt, maxTokens)
 // baseUrl lets this also work against any OpenAI-compatible gateway
 // (e.g. Token Harbor: https://tokenharbor.ai/v1) — not just OpenAI itself.
 // Leave baseUrl empty to call OpenAI directly.
-async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt, maxTokens) {
+async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt, maxTokens, signal) {
   const root = (baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "");
   const res = await fetch(`${root}/chat/completions`, {
     method: "POST",
+    signal,
     headers: {
       "content-type": "application/json",
       "authorization": `Bearer ${apiKey}`
@@ -120,6 +122,43 @@ async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt, maxT
   return (data.choices?.[0]?.message?.content || "").trim();
 }
 
+// ---- Stop button -----------------------------------------------------------
+// Every AI call registers an AbortController here. While at least one call is
+// running, a floating "Stop" bar is shown; clicking it cancels the request(s)
+// immediately, so a wrong click (e.g. 4 weeks instead of 1) costs nothing more.
+const AIJobs = {
+  controllers: new Set(),
+  bar: null,
+  show() {
+    if (typeof document === "undefined") return;
+    if (!this.bar) {
+      this.bar = document.createElement("div");
+      this.bar.className = "ai-stop-bar";
+      const label = document.createElement("span");
+      label.textContent = "AI is working…";
+      const btn = document.createElement("button");
+      btn.className = "danger";
+      btn.textContent = "■ Stop";
+      btn.addEventListener("click", () => AIJobs.stopAll());
+      this.bar.appendChild(label);
+      this.bar.appendChild(btn);
+      document.body.appendChild(this.bar);
+    }
+    this.bar.style.display = "flex";
+  },
+  hide() {
+    if (this.bar && this.controllers.size === 0) this.bar.style.display = "none";
+  },
+  stopAll() {
+    this.controllers.forEach(c => c.abort());
+  }
+};
+
+// Text to show in an output box when a generation fails or was stopped.
+function aiErrorText(err) {
+  return err && err.aborted ? err.message : "Error: " + (err && err.message ? err.message : err);
+}
+
 // opts.maxTokens lets long outputs (a multi-week plan) ask for more room.
 async function generateWithAI(userPrompt, opts = {}) {
   const settings = Store.getSettings();
@@ -128,10 +167,25 @@ async function generateWithAI(userPrompt, opts = {}) {
     throw new Error("No API key set. Add one in Settings first.");
   }
   const systemPrompt = buildSystemPrompt(profile);
-  if (settings.provider === "openai") {
-    return callOpenAI(settings.apiKey, settings.model, settings.baseUrl, systemPrompt, userPrompt, opts.maxTokens);
+  const controller = new AbortController();
+  AIJobs.controllers.add(controller);
+  AIJobs.show();
+  try {
+    if (settings.provider === "openai") {
+      return await callOpenAI(settings.apiKey, settings.model, settings.baseUrl, systemPrompt, userPrompt, opts.maxTokens, controller.signal);
+    }
+    return await callAnthropic(settings.apiKey, settings.model, systemPrompt, userPrompt, opts.maxTokens, controller.signal);
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      const stopped = new Error("Stopped. Nothing was generated or saved.");
+      stopped.aborted = true;
+      throw stopped;
+    }
+    throw err;
+  } finally {
+    AIJobs.controllers.delete(controller);
+    AIJobs.hide();
   }
-  return callAnthropic(settings.apiKey, settings.model, systemPrompt, userPrompt, opts.maxTokens);
 }
 
 // Text block describing the GOAL of a post (growth / authority / meme / sales /

@@ -532,3 +532,10 @@ textarea:focus-visible {
 .pinned-item { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); }
 .pinned-item:first-of-type { border-top: 0; }
 .pinned-text { flex: 1; font-size: 0.9rem; line-height: 1.5; white-space: pre-wrap; }
+
+/* Stop button shown while an AI call is running */
+.ai-stop-bar { position: fixed; top: 14px; right: 18px; z-index: 1000; display: none; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 12px; background: #0B1424; border: 1px solid #D4EC5C; color: #fff; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+
+/* Selectable plan rows */
+.plan-row { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; cursor: pointer; }
+.plan-row-check { margin-top: 6px; width: 18px; height: 18px; flex: none; accent-color: #D4EC5C; }

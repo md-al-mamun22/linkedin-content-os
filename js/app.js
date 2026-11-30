@@ -307,7 +307,7 @@ function renderWriting() {
         ]));
       } catch (err) {
         previewSlot.innerHTML = "";
-        previewSlot.appendChild(el("p", { class: "hint" }, "Error: " + err.message));
+        previewSlot.appendChild(el("p", { class: "hint" }, aiErrorText(err)));
       } finally {
         genBtn.disabled = false;
       }
@@ -360,7 +360,7 @@ function renderHookGenerator() {
         renderHookResults(raw);
       } catch (err) {
         resultsSlot.innerHTML = "";
-        resultsSlot.appendChild(el("p", { class: "hint" }, "Error: " + err.message));
+        resultsSlot.appendChild(el("p", { class: "hint" }, aiErrorText(err)));
       } finally {
         genBtn.disabled = false;
       }
@@ -765,15 +765,19 @@ function renderContentPlan() {
         if (tpl) {
           const result = await generateWithAI(buildTemplatePlanPrompt(profile, count), { maxTokens: 6000 });
           parsedRows = parseTemplatePlanRows(result, profile);
-          Store.savePlanPreview({ rows: parsedRows, unit: "week", count, perUnit, mode: "template" });
+          previewMeta = { unit: "week", count, perUnit, mode: "template" };
+          selected = new Set(parsedRows.map((_, i) => i));
+          persistPreview();
         } else {
           const result = await generateWithAI(buildPlanPrompt(profile, count, perUnit, unit), { maxTokens: 8000 });
           parsedRows = parsePlanRows(result, unit);
-          Store.savePlanPreview({ rows: parsedRows, unit, count, perUnit, mode: "free" });
+          previewMeta = { unit, count, perUnit, mode: "free" };
+          selected = new Set(parsedRows.map((_, i) => i));
+          persistPreview();
         }
         renderPlanPreview();
       } catch (err) {
-        output.textContent = "Error: " + err.message;
+        output.textContent = aiErrorText(err);
       } finally {
         genPlanBtn.disabled = false;
       }
@@ -783,11 +787,21 @@ function renderContentPlan() {
 
   container.appendChild(output);
 
+  let previewMeta = { unit: "week", count: 1, perUnit: 7, mode: "template" };
+  let selected = new Set();
+
+  function persistPreview() {
+    if (parsedRows.length) Store.savePlanPreview({ rows: parsedRows, ...previewMeta });
+    else Store.clearPlanPreview();
+  }
+
   const approveBtn = el("button", {
     class: "secondary",
     style: "display:none",
     onclick: () => {
-      parsedRows.forEach(row => {
+      const chosen = parsedRows.filter((_, i) => selected.has(i));
+      if (!chosen.length) { toast("Tick at least one idea first."); return; }
+      chosen.forEach(row => {
         Store.addIdea({
           text: row.idea,
           source: "plan",
@@ -797,18 +811,45 @@ function renderContentPlan() {
           suggestedHook: row.hookPattern
         });
       });
-      toast(`Added ${parsedRows.length} ideas to the Idea Bank.`);
+      parsedRows = parsedRows.filter((_, i) => !selected.has(i));
+      persistPreview();
+      toast(`Added ${chosen.length} idea${chosen.length === 1 ? "" : "s"} to the Idea Bank.`);
+      if (parsedRows.length) {
+        selected = new Set(parsedRows.map((_, i) => i));
+        renderPlanPreview();
+      } else {
+        approveBtn.style.display = "none";
+        discardBtn.style.display = "none";
+        output.textContent = "Added to Idea Bank. Generate another batch any time.";
+      }
+    }
+  }, "Approve selected → add to Idea Bank");
+
+  const discardBtn = el("button", {
+    class: "danger",
+    style: "display:none",
+    onclick: () => {
       parsedRows = [];
+      selected = new Set();
       Store.clearPlanPreview();
       approveBtn.style.display = "none";
-      output.textContent = "Added to Idea Bank. Generate another batch any time.";
+      discardBtn.style.display = "none";
+      output.textContent = "Batch discarded. Nothing was added to the Idea Bank.";
     }
-  }, "Approve all → add to Idea Bank");
-  container.appendChild(approveBtn);
+  }, "Discard this batch");
+
+  container.appendChild(el("div", { class: "idea-actions" }, [approveBtn, discardBtn]));
 
   if (parsedRows.length) {
+    selected = new Set(parsedRows.map((_, i) => i));
+    previewMeta = { unit, count: parseInt(countInput.value, 10) || 1, perUnit: parseInt(perUnitInput.value, 10) || 1, mode };
     renderPlanPreview();
-    output.insertBefore(el("p", { class: "hint" }, "Restored from your last unapproved batch — approve it or generate a new one."), output.firstChild);
+    output.insertBefore(el("p", { class: "hint" }, "Restored from your last unapproved batch — tick what you want and approve, or generate a new one."), output.firstChild);
+  }
+
+  function updateApproveLabel() {
+    approveBtn.textContent = `Approve selected (${selected.size} of ${parsedRows.length}) → add to Idea Bank`;
+    approveBtn.disabled = selected.size === 0;
   }
 
   function renderPlanPreview() {
@@ -817,14 +858,34 @@ function renderContentPlan() {
       return;
     }
     output.innerHTML = "";
+    const checks = [];
+    const toolbar = el("div", { class: "idea-actions" }, [
+      el("button", { class: "secondary", onclick: () => { selected = new Set(parsedRows.map((_, i) => i)); checks.forEach(c => { c.checked = true; }); updateApproveLabel(); } }, "Select all"),
+      el("button", { class: "secondary", onclick: () => { selected = new Set(); checks.forEach(c => { c.checked = false; }); updateApproveLabel(); } }, "Select none")
+    ]);
+    output.appendChild(toolbar);
     const list = el("div");
-    parsedRows.forEach(row => {
-      list.appendChild(el("div", { class: "idea-meta" },
-        `${row.periodLabel}${row.postType ? " · " + postTypeLabel(row.postType) : ""} · ${row.pillar} · hook: ${row.hookPattern}`));
-      list.appendChild(el("div", { class: "idea-text" }, row.idea));
+    parsedRows.forEach((row, i) => {
+      const cb = el("input", { type: "checkbox", class: "plan-row-check" });
+      cb.checked = selected.has(i);
+      cb.addEventListener("change", () => {
+        if (cb.checked) selected.add(i); else selected.delete(i);
+        updateApproveLabel();
+      });
+      checks.push(cb);
+      list.appendChild(el("label", { class: "plan-row" }, [
+        cb,
+        el("div", {}, [
+          el("div", { class: "idea-meta" },
+            `${row.periodLabel}${row.postType ? " · " + postTypeLabel(row.postType) : ""} · ${row.pillar} · hook: ${row.hookPattern}`),
+          el("div", { class: "idea-text" }, row.idea)
+        ])
+      ]));
     });
     output.appendChild(list);
     approveBtn.style.display = "inline-block";
+    discardBtn.style.display = "inline-block";
+    updateApproveLabel();
   }
 
   return container;
@@ -977,7 +1038,7 @@ function renderIdeaCard(idea) {
         ]);
         resultBox.appendChild(actions);
       } catch (err) {
-        resultBox.textContent = "Error: " + err.message;
+        resultBox.textContent = aiErrorText(err);
       } finally {
         genBtn.disabled = false;
       }
@@ -1056,7 +1117,7 @@ function renderDrafts() {
         aiOutput.textContent = result;
         aiOutput.dataset.lastHooks = result;
       } catch (err) {
-        aiOutput.textContent = "Error: " + err.message;
+        aiOutput.textContent = aiErrorText(err);
       } finally {
         genHooksBtn.disabled = false;
       }
@@ -1083,7 +1144,7 @@ function renderDrafts() {
         draftOutput.dataset.lastDraft = result;
         draftPreview.appendChild(renderLinkedInPreview(result));
       } catch (err) {
-        draftOutput.textContent = "Error: " + err.message;
+        draftOutput.textContent = aiErrorText(err);
       } finally {
         genDraftBtn.disabled = false;
       }
