@@ -69,7 +69,7 @@ const RAW_SAVE = {};
 // Fingerprint of the last cloud data we applied; an identical snapshot is not news.
 let lastAppliedSig = "";
 function cloudSig(data) {
-  return JSON.stringify(SYNC_KEYS.map(k => Object.prototype.hasOwnProperty.call(data, k) ? data[k] : undefined));
+  return JSON.stringify(SYNC_KEYS.map(k => Object.prototype.hasOwnProperty.call(data, k) ? canon(data[k]) : undefined));
 }
 
 function setLocal(key, value) {
@@ -100,10 +100,23 @@ function writeAllLocal(data) {
 // real change from another device. Comparing content (instead of a
 // suppress-the-next-event flag) is immune to multiple writes landing close
 // together and producing more or fewer snapshot events than writes.
+// Firestore hands maps back with their keys sorted, so plain JSON.stringify
+// never matches our own stored copy. That made every echo of our own write look
+// like "changed on another device" and redrew the page the moment a post
+// finished generating, deleting the result. Compare with sorted keys instead.
+function canon(v) {
+  if (Array.isArray(v)) return v.map(canon);
+  if (v && typeof v === "object") {
+    const o = {};
+    Object.keys(v).sort().forEach(k => { if (v[k] !== undefined) o[k] = canon(v[k]); });
+    return o;
+  }
+  return v;
+}
 function matchesLocal(data) {
   return SYNC_KEYS.every(k => {
     if (!Object.prototype.hasOwnProperty.call(data, k)) return true;
-    return JSON.stringify(data[k]) === JSON.stringify(getLocal(k));
+    return JSON.stringify(canon(data[k])) === JSON.stringify(canon(getLocal(k)));
   });
 }
 
