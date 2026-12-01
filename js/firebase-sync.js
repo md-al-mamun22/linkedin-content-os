@@ -60,6 +60,18 @@ function withoutDirty(data) {
   return out;
 }
 
+// The real (un-wrapped) save functions. Applying data that came FROM the cloud
+// must use these, otherwise every pull looks like a local edit, gets written
+// straight back to the cloud, comes back as a new snapshot and redraws the
+// page again, forever (the page kept jumping back to the top).
+const RAW_SAVE = {};
+
+// Fingerprint of the last cloud data we applied; an identical snapshot is not news.
+let lastAppliedSig = "";
+function cloudSig(data) {
+  return JSON.stringify(SYNC_KEYS.map(k => Object.prototype.hasOwnProperty.call(data, k) ? data[k] : undefined));
+}
+
 function setLocal(key, value) {
   if (value === undefined) return;
   if (value === null) {
@@ -68,7 +80,7 @@ function setLocal(key, value) {
     if (key === "planPreview") localStorage.removeItem(STORE_KEYS.planPreview);
     return;
   }
-  Store["save" + capitalize(key)](value);
+  (RAW_SAVE[key] || Store["save" + capitalize(key)])(value);
 }
 
 function readAllLocal() {
@@ -143,6 +155,7 @@ function wrapStoreForSync() {
   SYNC_KEYS.forEach(key => {
     const methodName = "save" + capitalize(key);
     const original = Store[methodName];
+    RAW_SAVE[key] = original;
     Store[methodName] = function (value) {
       original(value);
       markDirty(key);
@@ -183,7 +196,12 @@ function startListening() {
   if (unsubscribeSnapshot) unsubscribeSnapshot();
   unsubscribeSnapshot = userDocRef(currentUser.uid).onSnapshot(doc => {
     if (!doc.exists) return;
+    // Local echo of our own pending write — the server confirmation follows.
+    if (doc.metadata && doc.metadata.hasPendingWrites) return;
     const data = withoutDirty(doc.data());
+    const sig = cloudSig(data);
+    if (sig === lastAppliedSig) return;
+    lastAppliedSig = sig;
     // Echo of our own write (or no real change) — nothing to do. Checking
     // actual content, instead of a one-shot "suppress the next event" flag,
     // avoids both missing a real external change and (worse) getting stuck
@@ -216,6 +234,7 @@ function handleSignedIn(user) {
       // already-signed-in user, not just real cross-device updates).
       const data = withoutDirty(doc.data());
       const changed = !matchesLocal(data);
+      lastAppliedSig = cloudSig(data);
       writeAllLocal(data);
       // Local changes the cloud never received (failed or interrupted write):
       // push them up instead of letting the older cloud copy overwrite them.
