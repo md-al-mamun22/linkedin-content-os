@@ -111,6 +111,13 @@ function refreshUI() {
   const active = document.activeElement;
   const isEditing = active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
   if (isEditing) return;
+  // A post is being written: rebuilding the page now would delete the box the
+  // result is about to appear in. The data is already saved locally.
+  if (typeof AIJobs !== "undefined" && AIJobs.controllers.size > 0) {
+    console.info("[sync] re-render skipped: AI is generating");
+    return;
+  }
+  console.info("[sync] re-render because cloud data changed");
   if (typeof render === "function") render();
   else location.reload();
 }
