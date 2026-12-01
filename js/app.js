@@ -1007,10 +1007,15 @@ function renderIdeaCard(idea) {
     onclick: async () => {
       genBtn.disabled = true;
       resultBox.style.display = "block";
-      resultBox.textContent = "Generating...";
+      const startedAt = Date.now();
+      const tick = () => { resultBox.textContent = `Generating... ${Math.round((Date.now() - startedAt) / 1000)}s (a thinking model can take 1-2 minutes)`; };
+      tick();
+      const ticker = setInterval(tick, 1000);
       try {
         const raw = await generateWithAI(buildFullPostPrompt(idea));
+        clearInterval(ticker);
         const { pattern, post, pinned } = splitFullPostResponse(raw);
+        if (!post.trim()) throw new Error("The AI answered, but the post text was empty after reading it. Click generate again.");
         // Save immediately — don't wait for a manual click — so a reload,
         // a tab switch, or closing the browser never loses a generated post.
         const saved = Store.addDraft({ ideaId: idea.id, pillar: idea.pillar || "", postType: idea.postType || "", pinnedComments: pinned, hook: pattern ? `[${pattern}]` : "", body: post, status: "draft" });
@@ -1038,8 +1043,10 @@ function renderIdeaCard(idea) {
         ]);
         resultBox.appendChild(actions);
       } catch (err) {
+        clearInterval(ticker);
         resultBox.textContent = aiErrorText(err);
       } finally {
+        clearInterval(ticker);
         genBtn.disabled = false;
       }
     }

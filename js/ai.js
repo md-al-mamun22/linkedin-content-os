@@ -187,12 +187,20 @@ async function generateWithAI(userPrompt, opts = {}) {
   const controller = new AbortController();
   AIJobs.controllers.add(controller);
   AIJobs.show();
+  // Don't wait forever: a gateway that never answers used to leave the screen
+  // on "Generating..." with no way to tell what happened.
+  const TIMEOUT_MS = 180000;
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, TIMEOUT_MS);
   try {
     if (settings.provider === "openai") {
       return await callOpenAI(settings.apiKey, settings.model, settings.baseUrl, systemPrompt, userPrompt, opts.maxTokens, controller.signal);
     }
     return await callAnthropic(settings.apiKey, settings.model, systemPrompt, userPrompt, opts.maxTokens, controller.signal);
   } catch (err) {
+    if (timedOut) {
+      throw new Error("No answer from the AI after 3 minutes. Nothing was saved. Click generate again, or pick a faster (non-thinking) model in Settings.");
+    }
     if (err && err.name === "AbortError") {
       const stopped = new Error("Stopped. Nothing was generated or saved.");
       stopped.aborted = true;
@@ -200,6 +208,7 @@ async function generateWithAI(userPrompt, opts = {}) {
     }
     throw err;
   } finally {
+    clearTimeout(timer);
     AIJobs.controllers.delete(controller);
     AIJobs.hide();
   }
