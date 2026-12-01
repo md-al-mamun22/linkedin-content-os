@@ -90,7 +90,9 @@ async function callAnthropic(apiKey, model, systemPrompt, userPrompt, maxTokens,
     throw new Error(`Anthropic API error (${res.status}): ${text}`);
   }
   const data = await res.json();
-  return (data.content || []).map(block => block.text || "").join("\n").trim();
+  const out = (data.content || []).map(block => block.text || "").join("\n").trim();
+  if (!out) throw new Error("The AI returned an empty answer. Click generate again.");
+  return out;
 }
 
 // baseUrl lets this also work against any OpenAI-compatible gateway
@@ -107,7 +109,7 @@ async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt, maxT
     },
     body: JSON.stringify({
       model: model || MODEL_DEFAULTS.openai,
-      ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      max_tokens: maxTokens || 4000,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt }
@@ -119,7 +121,22 @@ async function callOpenAI(apiKey, model, baseUrl, systemPrompt, userPrompt, maxT
     throw new Error(`API error (${res.status}): ${text}`);
   }
   const data = await res.json();
-  return (data.choices?.[0]?.message?.content || "").trim();
+  const choice = data.choices?.[0] || {};
+  const msg = choice.message || {};
+  // Some models/gateways return the text as a list of parts instead of a string.
+  let text = Array.isArray(msg.content)
+    ? msg.content.map(part => (typeof part === "string" ? part : part.text || "")).join("")
+    : (msg.content || "");
+  text = String(text).trim();
+  if (!text) {
+    // "Thinking" models can spend the whole token budget on hidden reasoning and
+    // return an empty answer. Say so, instead of silently showing nothing.
+    const why = choice.finish_reason === "length"
+      ? "the model ran out of tokens before it wrote the answer (it may be a reasoning model)"
+      : "the model sent back no text";
+    throw new Error(`The AI returned an empty answer: ${why}. Click generate again, or try a different model in Settings.`);
+  }
+  return text;
 }
 
 // ---- Stop button -----------------------------------------------------------
