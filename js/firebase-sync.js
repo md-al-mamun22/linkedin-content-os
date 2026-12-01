@@ -32,8 +32,42 @@ function getLocal(key) {
   return Store["get" + capitalize(key)]();
 }
 
+// Keys whose latest local change has not been confirmed in the cloud yet.
+// Kept in localStorage (never synced) so it survives a reload. A pull from the
+// cloud must never overwrite a dirty key, otherwise a failed or still-pending
+// write would be replaced by the older cloud copy and the new data (for
+// example ideas you just approved) would silently disappear.
+const DIRTY_KEY = "contentos_sync_dirty";
+
+function getDirty() {
+  try { return JSON.parse(localStorage.getItem(DIRTY_KEY) || "[]"); } catch (e) { return []; }
+}
+function setDirty(list) {
+  if (list.length) localStorage.setItem(DIRTY_KEY, JSON.stringify(list));
+  else localStorage.removeItem(DIRTY_KEY);
+}
+function markDirty(key) {
+  const d = getDirty();
+  if (!d.includes(key)) { d.push(key); setDirty(d); }
+}
+function clearDirty(key) {
+  setDirty(getDirty().filter(k => k !== key));
+}
+function withoutDirty(data) {
+  const dirty = getDirty();
+  const out = {};
+  Object.keys(data).forEach(k => { if (!dirty.includes(k)) out[k] = data[k]; });
+  return out;
+}
+
 function setLocal(key, value) {
-  if (value === undefined || value === null) return;
+  if (value === undefined) return;
+  if (value === null) {
+    // The cloud says this key was cleared (for example an approved or
+    // discarded plan preview), so clear it here too.
+    if (key === "planPreview") localStorage.removeItem(STORE_KEYS.planPreview);
+    return;
+  }
   Store["save" + capitalize(key)](value);
 }
 
@@ -104,32 +138,45 @@ function wrapStoreForSync() {
     const original = Store[methodName];
     Store[methodName] = function (value) {
       original(value);
+      markDirty(key);
       scheduleCloudWrite(key, value);
     };
   });
+  // Clearing the plan preview used to stay local-only, so the cloud kept the
+  // old batch and brought it back on the next reload. Sync the clear as well.
+  const originalClear = Store.clearPlanPreview;
+  Store.clearPlanPreview = function () {
+    originalClear();
+    markDirty("planPreview");
+    scheduleCloudWrite("planPreview", null);
+  };
 }
 
 function scheduleCloudWrite(key, value) {
   if (!currentUser) return;
   clearTimeout(writeTimers[key]);
   setSyncStatus("syncing");
-  writeTimers[key] = setTimeout(() => {
+  const timer = setTimeout(() => {
     userDocRef(currentUser.uid).set(
       { [key]: value, updatedAt: firebase.firestore.FieldValue.serverTimestamp() },
       { merge: true }
-    ).then(() => setSyncStatus("synced"))
-      .catch(e => {
-        console.warn("Cloud sync write failed for", key, e);
-        setSyncStatus("error");
-      });
+    ).then(() => {
+      // Only mark clean if no newer change to this key was queued meanwhile.
+      if (writeTimers[key] === timer) clearDirty(key);
+      setSyncStatus("synced");
+    }).catch(e => {
+      console.warn("Cloud sync write failed for", key, e);
+      setSyncStatus("error");
+    });
   }, 800);
+  writeTimers[key] = timer;
 }
 
 function startListening() {
   if (unsubscribeSnapshot) unsubscribeSnapshot();
   unsubscribeSnapshot = userDocRef(currentUser.uid).onSnapshot(doc => {
     if (!doc.exists) return;
-    const data = doc.data();
+    const data = withoutDirty(doc.data());
     // Echo of our own write (or no real change) — nothing to do. Checking
     // actual content, instead of a one-shot "suppress the next event" flag,
     // avoids both missing a real external change and (worse) getting stuck
@@ -160,9 +207,15 @@ function handleSignedIn(user) {
       // truth and pull it down onto this device. Only re-render if something
       // actually changed (this runs on every normal page load for an
       // already-signed-in user, not just real cross-device updates).
-      const data = doc.data();
+      const data = withoutDirty(doc.data());
       const changed = !matchesLocal(data);
       writeAllLocal(data);
+      // Local changes the cloud never received (failed or interrupted write):
+      // push them up instead of letting the older cloud copy overwrite them.
+      getDirty().forEach(k => {
+        if (k === "planPreview" && getLocal(k) === null) scheduleCloudWrite(k, null);
+        else scheduleCloudWrite(k, getLocal(k));
+      });
       startListening();
       setSyncStatus("synced");
       if (changed) refreshUI();
